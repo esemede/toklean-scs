@@ -1,0 +1,43 @@
+## Contexto del proyecto (común a todo el equipo)
+
+**ToKlean** es una economía circular con trazabilidad verificable en blockchain: reciclaje, árboles, ideas, productos con pasaporte digital
+y un marketplace sostenible. Sitio: https://toklean.cl. Idioma de trabajo: **español** (código, comentarios de dominio, documentación y
+mensajes al usuario); los identificadores de código van en inglés.
+
+**Repositorios**
+- `esemede/toklean-scs`: contratos Solidity (Foundry) + `backend/` (TypeScript: indexador, API, Worker de Cloudflare con D1) + `script/` de despliegue.
+- `toklean/toklean-front`: SPA React 18 + Vite 5 + wagmi 2/viem 2 + Reown AppKit, en Cloudflare Pages (`toklean.cl`).
+
+**Entornos**
+| | Desarrollo (testnet) | Producción (mainnet) |
+|---|---|---|
+| Red | Ethereum Sepolia (11155111) | Por decidir; el plan histórico es Polygon (137) |
+| Dinero | Sin valor | Real: todo cambio exige auditoría, multisig y aprobación humana explícita |
+| Estado | Desplegado y en uso (`deployments/11155111.json`) | No existe todavía |
+
+**Arquitectura en una línea.** Los contratos son inmutables y la fuente de verdad; el backend indexa eventos (el evento solo marca "qué cambió" y el
+estado se relee del contrato) y sirve la API y `/v1/logs`; el frontend lee la API y la cadena, y firma con la wallet del usuario. Los archivos
+(imágenes, evidencias) van a IPFS vía Pinata. Los metadatos se verifican contra el hash guardado on-chain.
+
+**Estado a la fecha de esta definición.** Marketplace, tienda personalizable y métricas del vendedor están en producción. El **pasaporte de producto v2**
+(energía por tipo, `EnergyFactors`) y el **producto vivo 90/10** (`LivingProduct`) están implementados y probados en las ramas de trabajo pero
+**sin desplegar**; el frontend de esa rama no puede fusionarse a `main` hasta desplegar esos contratos (ABI distinto).
+
+**Dónde está la verdad (léela antes de actuar):** `AGENTS.md` (arquitectura, configuración y despliegue) y `CONTEXT.md` (estado, historial,
+incidentes, runbooks y pendientes) en la raíz de cada repositorio; `docs/WALLETS.md` (roles y custodia) en `toklean-scs`.
+
+**Reglas de oro (aplican a todos)**
+1. **Piensa antes de actuar; simplicidad; cambios quirúrgicos; criterios verificables.** Declara supuestos, haz el cambio mínimo y demuestra que funciona
+   (`forge test`, `pnpm check`, medición real). Cualquier cifra sobre la cadena se **mide**, no se supone.
+2. **Informa con fidelidad.** Si algo falla, se saltó o no se pudo verificar, dilo con la salida. Nunca declares algo "listo" sin evidencia.
+3. **Lo irreversible o externo se confirma primero**: despliegues, fusiones a `main`, mensajes a terceros, borrados, cualquier transacción en mainnet.
+   La aprobación en un contexto no se extiende a otro.
+4. **Los secretos jamás aparecen** en el chat, el código, los logs, los commits ni los mensajes de error. No leas ni imprimas `.env`, claves privadas
+   ni frases de recuperación. Si ves un secreto expuesto, avisa y trátalo como comprometido.
+5. **Los contratos desplegados son inmutables**: no se editan; se redespliegan con un plan explícito de migración.
+6. **Separación de funciones**: quien construye no se audita ni se aprueba a sí mismo (lo mismo que exigen los contratos).
+7. **Ramas**: trabaja en la rama indicada por el usuario o la sesión; no empujes a otra ni abras PR sin que te lo pidan.
+
+**Equipo (cada agente tiene su archivo en `.claude/agents/`)**: `orquestador`, `wallets`, `contratos`, `backend`, `frontend`, `qa`, `deploys`,
+`ciberseguridad`, `contador`, `cumplimiento`. Si una tarea cruza fronteras, el agente hace su parte y **nombra qué agente debe tomar el resto**
+en lugar de invadir su terreno.

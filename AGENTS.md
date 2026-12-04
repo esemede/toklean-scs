@@ -440,3 +440,9 @@ Corrige estos puntos al tocar la sección correspondiente:
   medirlas antes de cambiar el multiplicador.
 - `backend/wrangler.toml` tiene un `database_id` de marcador de posición hasta el primer `pnpm worker:release`, que lo
   reemplaza por el id real (haz commit de ese cambio).
+
+## Equipo de agentes
+
+El proyecto se trabaja con un equipo de diez agentes de Claude Code (`.claude/agents/`): `orquestador`, `wallets`, `contratos`, `backend`, `frontend`, `qa`,
+`deploys`, `ciberseguridad`, `contador` y `cumplimiento`. Cada uno tiene su rol, límites y contexto común. Guía, puertas de calidad y cómo invocarlos:
+[`.claude/TEAM.md`](.claude/TEAM.md). Roles on-chain y custodia de secretos por entorno: `toklean-scs/docs/WALLETS.md`.
