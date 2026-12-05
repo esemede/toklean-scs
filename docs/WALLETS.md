@@ -11,17 +11,24 @@
 | Valor | Ninguno | Real |
 | Custodia | EOA en MetaMask del equipo (testnet) | Safe multisig + hardware wallets + Timelock |
 
-## 2. Cuentas conocidas (desarrollo / Sepolia)
+## 2. Cuentas (desarrollo / Sepolia) — despliegue del 2026-12-05
 
-| Cuenta | Dirección | Rol real hoy | Observación |
-|---|---|---|---|
-| Admin y deployer | `0x48332BEf71a2f41E7EAf4d1d57891828633A6360` | `DEFAULT_ADMIN_ROLE` de los contratos; `MERCHANT_ADMIN_ROLE`; `ARBITER_ROLE`; **tesorería** | Una sola cuenta concentra todo: aceptable en testnet, **inaceptable en mainnet** |
-| Cuenta de pruebas de la tienda | `0x274954A52c07c2aF7465B21058fE4bF8dDdCfBed` | Comercio aprobado | Sin roles administrativos |
-| Cuenta de despliegue dedicada | *(por crear)* | Despliegue | Recomendada: clave solo en la máquina local; la frase de recuperación jamás se comparte |
-| Keeper | *(no configurado)* | — | `KEEPER_PRIVATE_KEY` no definido; keeper apagado |
+Las cuentas operativas se generaron para testnet (sin valor); **sus claves viven solo en la sesión del agente y no están en el repositorio**. Si la sesión se pierde, se rotan.
 
-El 2026-11-12 se comprobó en la cadena que **ninguna de las dos cuentas conocidas** (admin y pruebas de la tienda) tiene `MANUFACTURER_ROLE` ni `VERIFIER_ROLE` del pasaporte, ni `COLLECTOR`, `COLLECTION_CENTER` o `RECYCLER` de los lotes; no se revisaron otras direcciones.
-Sin esos roles asignados a alguien nadie puede fabricar ni certificar un producto limpio; la cadena de lotes estaba vacía.
+| Cuenta | Dirección | Rol on-chain |
+|---|---|---|
+| **Admin final y tesorería** (MetaMask del dueño) | `0x48332BEf71a2f41E7EAf4d1d57891828633A6360` | `DEFAULT_ADMIN`, `PAUSER`, `PARAMETERS` de los contratos nuevos; `GUARDIAN` de la gobernanza; tesorería (recibe la comisión del 2 %); **admin de los lotes** (`RecyclingBatchNFT`) |
+| Comité | `0x210a91920F4F938E917022D79F4703011235827A` | `MERCHANT_ADMIN` (aprueba tiendas) y `COMPLIANCE` de la gobernanza |
+| Árbitro | `0xE44Dc74EF5Ed5C55471500C36fFd9A6B047EF59F` | `ARBITER` (disputas) |
+| Fabricante | `0xf30a2092546Fb315fB4d2CE5094db5558770D73C` | `MANUFACTURER` del pasaporte (y de los lotes, tras la acción pendiente del admin) |
+| Auditor | `0xdBfAC9D0d51bae7148fc6E36AbC32ae80e6cFBc2` | `VERIFIER` del pasaporte (y de los lotes, tras la acción pendiente) |
+| Recolector / Centro / Reciclador | `0xC9F07B3F40Cf741C5ad7d863Fa7B6DA76aCBAE67` / `0x22e659Fc40449125F63bF6dEFdb6D98C66BdB07D` / `0xae815C3e13147a18F04Ba4dcB2A915e1813B6892` | Roles de lotes: **pendientes** de que el admin los conceda |
+| Keeper | `0xD6a2E9B0Fdd8E5a09ADB630c1774aeDD1370dB61` | Sin rol; keeper apagado |
+| Despliegue | `0x19a72802a49ac30312152D46D6FcdaC3c7236A9d` | **Renunció a todos sus roles**; solo conserva saldo sobrante |
+| Cuenta de pruebas de la tienda (antigua) | `0x274954A52c07c2aF7465B21058fE4bF8dDdCfBed` | Sin roles; su tienda era del registro anterior |
+
+Separación de funciones verificada en la cadena: el admin **no** tiene `MERCHANT_ADMIN` ni `ARBITER`; el fabricante y el auditor son cuentas distintas.
+Los contratos anteriores (registro, catálogo, marketplace y token de la primera versión) quedaron **abandonados**.
 
 ## 3. Matriz de roles objetivo
 
