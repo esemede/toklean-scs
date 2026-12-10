@@ -20,9 +20,9 @@ Principio rector: **descentralización progresiva**. Hoy mandan el admin y un co
 
 | Pieza | Estado |
 |---|---|
-| `ToKleanGovernance` | Propuestas con TKN en stake (poder medido 1 s antes de crear la propuesta), quórum, timelock, aprobación de un comité de compliance para propuestas de centros/fondos, guardián con pausa de emergencia acotada. Sin delegación. |
-| `ToKleanStaking` | TKN en stake → REC a APR lineal (12,5 % inicial, tope 50 %). La gobernanza puede ajustar parámetros (rol `PARAMETERS`). |
-| `ToKleanToken` | TKN (gobernanza, con tope), REC (recompensa quemable), POR (Prueba de Reciclaje, se emite al comprar un producto limpio). |
+| `ToKleanGovernance` | Propuestas con TKLN en stake (poder medido 1 s antes de crear la propuesta), quórum, timelock, aprobación de un comité de compliance para propuestas de centros/fondos, guardián con pausa de emergencia acotada. Sin delegación. |
+| `ToKleanStaking` | TKLN en stake → REC a APR lineal (12,5 % inicial, tope 50 %). La gobernanza puede ajustar parámetros (rol `PARAMETERS`). |
+| `ToKleanToken` | TKLN (gobernanza, con tope), REC (recompensa quemable), POR (Prueba de Reciclaje, se emite al comprar un producto limpio). |
 | Pasaporte v2 + `EnergyFactors` | Energía por tipo; CO2e y % renovable calculados; certificación por un auditor distinto del fabricante. |
 | `LivingProduct` | Gemelo digital 90/10; cuota del productor intransferible; trazabilidad por eventos. |
 | Marketplace | Escrow, comisión 2 %, disputas, tienda personalizable, métricas del vendedor. |
@@ -50,7 +50,7 @@ Lo que **ninguna votación puede hacer**: sacar fondos que están en escrow de p
 ### 2.2 Mejoras sobre `ToKleanGovernance`
 1. **Delegación de voto** (con revocación inmediata) para que participen quienes no siguen cada propuesta.
 2. **Categorías de propuesta** con umbrales, quórum y espera distintos (tabla anterior).
-3. **Peso de voto híbrido** (decisión abierta, §10): TKN en stake **+ bono acotado por puntos de impacto verificados** (no transferibles). Evita que gane siempre quien más capital tiene y premia a quienes realmente reciclan. Tope del bono (p. ej. +50 %) para que no sea una puerta trasera.
+3. **Peso de voto híbrido** (decisión abierta, §10): TKLN en stake **+ bono acotado por puntos de impacto verificados** (no transferibles). Evita que gane siempre quien más capital tiene y premia a quienes realmente reciclan. Tope del bono (p. ej. +50 %) para que no sea una puerta trasera.
 4. **Propuestas con ejecución verificable**: la propuesta lista las llamadas exactas; el timelock las ejecuta; nadie ejecuta algo distinto de lo votado.
 5. **Consejo de seguridad** (multisig pequeño y público) con poder solo de **pausar** y de **vetar por vulnerabilidad demostrada**, con rendición de cuentas posterior.
 6. **Votación off-chain opcional** para sondeos baratos (sin gas), y on-chain para lo vinculante.
@@ -76,10 +76,10 @@ Un contrato mínimo `RuleBook` guarda **versiones numeradas** de las reglas: un 
 ## 3. Impacto, puntos y valor (gamificación)
 
 ### 3.1 Dos monedas distintas (clave para que no se pueda "comprar" reputación)
-| | **Puntos de impacto** | **REC / TKN** |
+| | **Puntos de impacto** | **REC / TKLN** |
 |---|---|---|
 | Transferible | **No** (soulbound) | Sí |
-| Se obtiene por | Impacto verificado (fórmula pública) | REC: emisión ligada a los puntos; TKN: mercado |
+| Se obtiene por | Impacto verificado (fórmula pública) | REC: emisión ligada a los puntos; TKLN: mercado |
 | Sirve para | Ranking, badges, niveles, bono de voto, acceso a funciones | Pagar, hacer stake, votar |
 
 ### 3.2 La fórmula (versión inicial; los pesos viven en el RuleBook)
@@ -111,7 +111,7 @@ Una maceta equivalente con **plástico virgen y energía de red** daría ≈ 0 p
 
 ### 3.4 Del puntaje al valor
 1. **Valor inicial del REC:** al certificar, un contrato `ImpactLedger` acredita los puntos y emite REC = `puntos × k` (con `k` y un **presupuesto por época** fijados por la gobernanza, para no inflar). Más impacto → más REC iniciales.
-2. **Valor visible del NFT/producto:** el pasaporte muestra su puntaje y su versión de reglas; el marketplace permite **ordenar y filtrar por impacto** y sugiere una banda de precio (en TKN/REC o referencia en CLP). No fija precios: informa.
+2. **Valor visible del NFT/producto:** el pasaporte muestra su puntaje y su versión de reglas; el marketplace permite **ordenar y filtrar por impacto** y sugiere una banda de precio (en TKLN/REC o referencia en CLP). No fija precios: informa.
 3. **Producto vivo:** eventos posteriores (reparación, reventa, **recuperación por el productor**, reciclaje final) **suman** puntos al productor y al titular. Cerrar el ciclo paga más que solo vender.
 4. **Gate de calidad**: sin descripción completa del comercio **y** validación del comité, el producto **no acumula puntos ni aparece como "impacto verificado"**.
 
@@ -266,20 +266,20 @@ Datos de la API de GitHub al **2026-12-05** (estrellas y último *push*). "Licen
 
 ## 9. Lo que este diseño **no** hace
 - No sustituye ni cumple la Ley REP ni otras obligaciones: ayuda a **registrar y demostrar**; el responsable legal sigue siendo el productor/gestor.
-- No garantiza valor de mercado del REC/TKN ni de los NFT.
+- No garantiza valor de mercado del REC/TKLN ni de los NFT.
 - No decide precios: informa y ordena.
 
 ---
 
-## 10. Decisiones abiertas (propuesta de cada una)
+## 10. Decisiones
 
-| # | Decisión | Propuesta del equipo |
+| # | Decisión | Estado |
 |---|---|---|
-| 1 | **Orden de trabajo**: ¿terminar el despliegue v2 antes de construir RuleBook/ImpactLedger? | **Sí**: A → B. Lo nuevo se despliega como contratos adicionales. |
-| 2 | **Peso de voto**: solo TKN en stake, o TKN + bono acotado por puntos de impacto | Híbrido con tope +50 %. |
-| 3 | **Precios en CLP**: ¿solo referencia (se paga en TKN/REC) o cobro real en pesos? | **Solo referencia** en esta etapa; el cobro en pesos es un plugin posterior con revisión legal/tributaria. |
-| 4 | **Primeros plugins oficiales** | Inventario/balance de masas (propio) + conector InvenTree. |
-| 5 | **Modelo de planes** (qué es gratis y qué de pago) | Lo define la gobernanza; mientras, todo gratis en testnet. |
-| 6 | **Quién valida comercios y descripciones** | Comité de compliance (hoy cuenta del equipo) → comité elegido por la comunidad en la fase 2. |
-| 7 | **Presupuesto de REC por época** | Fijarlo con `contador` antes de activar la emisión. |
-| 8 | **Factores de impacto iniciales** | Armarlos con fuentes públicas (openLCA/Brightway/EPA WARM) y revisión técnica; hasta entonces, **valores marcados "estimación"**. |
+| 1 | **Orden de trabajo**: terminar el despliegue v2 antes de construir `RuleBook`/`ImpactLedger` (lo nuevo se despliega como contratos adicionales). | **Decidido (2026-12-10)**: sí. El despliegue v2 en Sepolia está hecho; falta que el admin firme las 6 concesiones de roles de los lotes y el cambio de Worker y frontend. |
+| 2 | **Peso de voto**: TKLN en stake **+ bono acotado por puntos de impacto** (tope +50 %). Además, el ticker de la moneda pasa a **TKLN**. | **Decidido (2026-12-10)**: sí, híbrido con tope; ticker **TKLN** en toda la interfaz, API y documentación (la constante `TKN` de los contratos desplegados se conserva por inmutabilidad). |
+| 3 | **Precios en CLP**: solo como referencia visual; el pago se hace en TKLN o REC. El cobro real en pesos queda como plugin posterior con revisión legal y tributaria. | **Decidido (2026-12-10)**: sí. |
+| 4 | **Primeros plugins oficiales**: inventario/balance de masas propio + conector InvenTree. | Propuesto, sin responder. |
+| 5 | **Modelo de planes** (qué es gratis y qué de pago). | Lo define la gobernanza; mientras, todo gratis en testnet. |
+| 6 | **Quién valida comercios y descripciones**. | Comité de compliance (hoy cuenta del equipo) → comité elegido por la comunidad en la fase 2. |
+| 7 | **Presupuesto de REC por época**. | Fijarlo con `contador` antes de activar la emisión. |
+| 8 | **Factores de impacto iniciales**. | Armarlos con fuentes públicas (openLCA/Brightway/EPA WARM) y revisión técnica; hasta entonces, valores marcados "estimación". |

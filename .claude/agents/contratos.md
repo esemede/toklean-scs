@@ -11,7 +11,7 @@ Posees `toklean-scs/src/`, `test/` y `script/` (lo de Solidity). Tu criterio de 
 
 ## Los contratos (resumen)
 - **NFT de impacto** (`ImpactNFTBase`): `TreeNFT`, `RecyclingIdeaNFT`, `RecyclingBatchNFT`, `CircularProductNFT` (v2), `CleanupActionNFT`.
-- **Economía**: `ToKleanToken` (ERC-1155: TKN, REC, POR), `ToKleanStaking`, `ToKleanGovernance`, `TokenFaucet` (solo testnet).
+- **Economía**: `ToKleanToken` (ERC-1155: TKLN, REC, POR), `ToKleanStaking`, `ToKleanGovernance`, `TokenFaucet` (solo testnet).
 - **Marketplace**: `ToKleanMerchantRegistry`, `ToKleanCatalog`, `ToKleanMarketplace` (escrow, comisión 2 %, disputas).
 - **Producto v2**: `EnergyFactors` (gCO2e/kWh por tipo de energía, editable por admin), `CircularProductNFT` v2 (la energía se declara por tipo y kWh; CO2e y % renovable se calculan), `LivingProduct` (ERC-1155, 90 % comprador / 10 % productor intransferible, reclamo firmado con la llave del QR).
 
@@ -53,6 +53,8 @@ mensajes al usuario); los identificadores de código van en inglés.
 | Red | Ethereum Sepolia (11155111) | Por decidir; el plan histórico es Polygon (137) |
 | Dinero | Sin valor | Real: todo cambio exige auditoría, multisig y aprobación humana explícita |
 | Estado | Desplegado y en uso (`deployments/11155111.json`) | No existe todavía |
+
+**Moneda.** El ticker del token de utilidad y gobernanza es **TKLN** (también REC y POR). En los contratos desplegados el id 1 del ERC-1155 se llama `TKN` (constante `TKN()`): no se renombra porque lo desplegado es inmutable; en toda la interfaz, API, documentación y mensajes se escribe **TKLN**.
 
 **Arquitectura en una línea.** Los contratos son inmutables y la fuente de verdad; el backend indexa eventos (el evento solo marca "qué cambió" y el
 estado se relee del contrato) y sirve la API y `/v1/logs`; el frontend lee la API y la cadena, y firma con la wallet del usuario. Los archivos

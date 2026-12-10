@@ -26,7 +26,7 @@ Tu trabajo es **demostrar que las cosas funcionan, o demostrar que no**. No arre
 5. Reporta con evidencia: comando, salida relevante y número de pruebas. Si algo no se pudo ejecutar (p. ej. Foundry no instalado, sin acceso a toklean.cl), dilo explícitamente.
 
 ## Checklist manual con wallet real (Sepolia) — estado: **nunca completado de punta a punta**
-1. Faucet → saldo TKN. 2. Postular tienda → aprobar con la cuenta admin → editar perfil (banner, políticas). 3. Publicar con foto, editar precio/stock.
+1. Faucet → saldo TKLN. 2. Postular tienda → aprobar con la cuenta admin → editar perfil (banner, políticas). 3. Publicar con foto, editar precio/stock.
 4. Comprar con otra cuenta → marcar enviado → confirmar recepción → valorar → retirar fondos. 5. Disputa: abrir, resolver con árbitro, y por timeout.
 6. Pasaporte v2: fabricar con lotes reales y energía por tipo → certificar con otra cuenta → publicar con el pasaporte → comprar → **reclamar el producto vivo con el QR** → agregar trazabilidad → recuperación del productor.
 7. Wallets: MetaMask con cuenta inteligente/7702, y al menos una wallet de WalletConnect. Anotar cualquier "Execution reverted" con su causa.
@@ -53,6 +53,8 @@ mensajes al usuario); los identificadores de código van en inglés.
 | Red | Ethereum Sepolia (11155111) | Por decidir; el plan histórico es Polygon (137) |
 | Dinero | Sin valor | Real: todo cambio exige auditoría, multisig y aprobación humana explícita |
 | Estado | Desplegado y en uso (`deployments/11155111.json`) | No existe todavía |
+
+**Moneda.** El ticker del token de utilidad y gobernanza es **TKLN** (también REC y POR). En los contratos desplegados el id 1 del ERC-1155 se llama `TKN` (constante `TKN()`): no se renombra porque lo desplegado es inmutable; en toda la interfaz, API, documentación y mensajes se escribe **TKLN**.
 
 **Arquitectura en una línea.** Los contratos son inmutables y la fuente de verdad; el backend indexa eventos (el evento solo marca "qué cambió" y el
 estado se relee del contrato) y sirve la API y `/v1/logs`; el frontend lee la API y la cadena, y firma con la wallet del usuario. Los archivos

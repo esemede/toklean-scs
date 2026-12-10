@@ -15,7 +15,7 @@
 
 **ToKlean** es una plataforma Web3 de economía circular: NFT que trazan acciones ambientales (árboles, ideas de
 reciclaje, lotes de material, productos fabricados con material reciclado, jornadas de limpieza), una economía con
-token (TKN/REC/POR, staking, DAO, faucet de testnet) y un **marketplace sostenible** con escrow entre comercios
+token (TKLN/REC/POR, staking, DAO, faucet de testnet) y un **marketplace sostenible** con escrow entre comercios
 aprobados y compradores. Todo está desplegado en la testnet **Ethereum Sepolia (11155111)**; el sitio público es
 `https://toklean.cl` (Cloudflare Pages) y el backend del marketplace es un Cloudflare Worker.
 
@@ -179,7 +179,7 @@ Principios de diseño que **no** debes romper sin pensarlo:
 | `setRates / setTreasury / setWindows` | `PARAMETERS_ROLE` | Tope `MAX_FEE_BPS` 10 %, `MAX_POR_BPS` 50 % |
 
 **Catálogo:** `createListing(kind, paymentId, price (uint128), stock, metadataURI, hasProduct, productTokenId)` (kind =
-Producto/Servicio; `paymentId` = TKN id 1 o REC id 2), `setListingPaused`, `closeListing`, `finish` (sólo el marketplace),
+Producto/Servicio; `paymentId` = TKLN id 1 o REC id 2), `setListingPaused`, `closeListing`, `finish` (sólo el marketplace),
 `setAcceptedPayment`, `pause/unpause` (PAUSER_ROLE). Un producto vinculado debe ser un `CircularProductNFT`
 **certificado**: queda en custodia del catálogo y viaja al comprador al cerrarse la venta; si la certificación se
 revoca, la publicación deja de estar disponible.
@@ -203,7 +203,7 @@ desplegar** en Sepolia. **Los contratos desplegados son inmutables: no se editan
 ### 5.3 Economía y NFT de impacto
 Ver `AGENTS.md` §2.1 y §2.2. Roles de los NFT: `VERIFIER_ROLE`, `COLLECTOR_ROLE`, `COLLECTION_CENTER_ROLE`,
 `RECYCLER_ROLE`, `MANUFACTURER_ROLE`, `HAZARDOUS_HANDLER_ROLE`, `CONSUMER_ROLE` (sólo `CircularProductNFT`),
-`ORGANIZER_ROLE`. Gobernanza: voto = TKN en stake un segundo antes de crear la propuesta; sin delegación; las
+`ORGANIZER_ROLE`. Gobernanza: voto = TKLN en stake un segundo antes de crear la propuesta; sin delegación; las
 propuestas de centros y fondos requieren aprobación de compliance.
 
 ### 5.4 Tests y herramientas
@@ -402,7 +402,7 @@ CLOUDFLARE_ACCOUNT_ID=aa2525a8aadbdfdcf033b5ecc5ca3141 pnpm worker:release --kee
 Requiere `CLOUDFLARE_API_TOKEN` (o `wrangler login`). **Pide permiso explícito al usuario antes de desplegar a producción.**
 
 ### 11.4 Probar el marketplace a mano en `toklean.cl` (con wallet en Sepolia)
-1. `/faucet` → reclamar TKN. 2. `/marketplace/sell` → postular como comercio (firma + tx; sube el perfil a Pinata por el
+1. `/faucet` → reclamar TKLN. 2. `/marketplace/sell` → postular como comercio (firma + tx; sube el perfil a Pinata por el
 Worker). 3. Con la wallet admin (`0x4833…6360`), aprobar el comercio en la cola de revisión. 4. Publicar un producto con
 foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confirmar, valorar, retirar).
 **Nadie lo ha hecho todavía en Sepolia.**
@@ -447,7 +447,7 @@ foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confi
 8. `whitepaper` (`/whitepaper`) conserva un texto que habla de un juego ("Recycling War") y un oráculo que no existen:
    decidir qué es visión y qué es realidad.
 9. Los factores de CO₂ de reciclaje son aproximados y requieren revisión técnica/DAO.
-10. El poder de voto es sólo TKN en stake (sin delegación): decisión de diseño documentada.
+10. El poder de voto es sólo TKLN en stake (sin delegación): decisión de diseño documentada.
 
 **Técnica**
 11. `/health`: `ready` y `head` son por instancia del Worker (a menudo `false`/`0` aunque el índice esté al día); para
@@ -481,7 +481,7 @@ foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confi
 
 ## 15. Glosario
 
-- **TKN** (id 1 del ERC-1155): token de utilidad y gobernanza, con tope. **REC** (id 2): recompensa quemable, sin tope.
+- **TKLN** (id 1 del ERC-1155): token de utilidad y gobernanza, con tope. **REC** (id 2): recompensa quemable, sin tope.
   **POR** (id 3): *Prueba de Reciclaje*, que recibe quien compra un producto limpio.
 - **Producto limpio:** `CircularProductNFT` certificado (criterios on-chain de contenido reciclado, energía renovable y
   CO₂e por kg, más firma de un auditor).

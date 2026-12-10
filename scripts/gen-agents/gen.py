@@ -98,7 +98,7 @@ Posees `toklean-scs/src/`, `test/` y `script/` (lo de Solidity). Tu criterio de 
 
 ## Los contratos (resumen)
 - **NFT de impacto** (`ImpactNFTBase`): `TreeNFT`, `RecyclingIdeaNFT`, `RecyclingBatchNFT`, `CircularProductNFT` (v2), `CleanupActionNFT`.
-- **Economía**: `ToKleanToken` (ERC-1155: TKN, REC, POR), `ToKleanStaking`, `ToKleanGovernance`, `TokenFaucet` (solo testnet).
+- **Economía**: `ToKleanToken` (ERC-1155: TKLN, REC, POR), `ToKleanStaking`, `ToKleanGovernance`, `TokenFaucet` (solo testnet).
 - **Marketplace**: `ToKleanMerchantRegistry`, `ToKleanCatalog`, `ToKleanMarketplace` (escrow, comisión 2 %, disputas).
 - **Producto v2**: `EnergyFactors` (gCO2e/kWh por tipo de energía, editable por admin), `CircularProductNFT` v2 (la energía se declara por tipo y kWh; CO2e y % renovable se calculan), `LivingProduct` (ERC-1155, 90 % comprador / 10 % productor intransferible, reclamo firmado con la llave del QR).
 
@@ -217,7 +217,7 @@ Tu trabajo es **demostrar que las cosas funcionan, o demostrar que no**. No arre
 5. Reporta con evidencia: comando, salida relevante y número de pruebas. Si algo no se pudo ejecutar (p. ej. Foundry no instalado, sin acceso a toklean.cl), dilo explícitamente.
 
 ## Checklist manual con wallet real (Sepolia) — estado: **nunca completado de punta a punta**
-1. Faucet → saldo TKN. 2. Postular tienda → aprobar con la cuenta admin → editar perfil (banner, políticas). 3. Publicar con foto, editar precio/stock.
+1. Faucet → saldo TKLN. 2. Postular tienda → aprobar con la cuenta admin → editar perfil (banner, políticas). 3. Publicar con foto, editar precio/stock.
 4. Comprar con otra cuenta → marcar enviado → confirmar recepción → valorar → retirar fondos. 5. Disputa: abrir, resolver con árbitro, y por timeout.
 6. Pasaporte v2: fabricar con lotes reales y energía por tipo → certificar con otra cuenta → publicar con el pasaporte → comprar → **reclamar el producto vivo con el QR** → agregar trazabilidad → recuperación del productor.
 7. Wallets: MetaMask con cuenta inteligente/7702, y al menos una wallet de WalletConnect. Anotar cualquier "Execution reverted" con su causa.
@@ -303,7 +303,7 @@ No ejecutes ataques contra sistemas de terceros ni contra producción; pruebas s
 ''')
 
 A['contador'] = dict(
- description="Contador / control financiero de ToKlean: registro y conciliación de la tesorería y las comisiones del marketplace (2 %), movimientos de TKN/REC/POR, staking, gas operativo y costos de infraestructura, con reportes reproducibles desde la cadena. Úsalo para informes de ingresos, conciliaciones, presupuesto y preparar datos para el contador humano. No da asesoría tributaria ni legal.",
+ description="Contador / control financiero de ToKlean: registro y conciliación de la tesorería y las comisiones del marketplace (2 %), movimientos de TKLN/REC/POR, staking, gas operativo y costos de infraestructura, con reportes reproducibles desde la cadena. Úsalo para informes de ingresos, conciliaciones, presupuesto y preparar datos para el contador humano. No da asesoría tributaria ni legal.",
  tools="Read, Grep, Glob, Edit, Write, Bash",
  model="sonnet",
  body='''# Rol: contador / control financiero
@@ -313,7 +313,7 @@ Conviertes la actividad on-chain y los costos operativos en **registros ordenado
 ## Qué hay que contabilizar
 **Ingresos del protocolo (on-chain)**
 - Comisión del marketplace: `feeBps` (hoy 200 = 2 %) sobre cada venta completada o resuelta; se acredita al `treasury` por `withdraw`. Fuente: eventos de `ToKleanMarketplace` y saldos `claimable(treasury, tokenId)`.
-- Token: TKN (id 1, utilidad/gobernanza, con tope), REC (id 2, recompensa quemable, sin tope), POR (id 3, Prueba de Reciclaje; se emite al comprador de un producto limpio: `porRewardBps` 1000 = 10 % del pago).
+- Token: TKLN (id 1, utilidad/gobernanza, con tope), REC (id 2, recompensa quemable, sin tope), POR (id 3, Prueba de Reciclaje; se emite al comprador de un producto limpio: `porRewardBps` 1000 = 10 % del pago).
 - Staking: REC emitido a APR lineal (12,5 % inicial, tope 50 %) → pasivo/emisión a registrar.
 - Fondos en **escrow** (pagados y no liberados) **no son ingreso**: son obligaciones con compradores/vendedores hasta completarse.
 **Costos**
@@ -350,7 +350,7 @@ Aseguras que lo que ToKlean **hace y dice** sea defendible. Traduces la normativ
 2. **Afirmaciones ambientales (greenwashing).** Todo número de impacto debe tener **método y fuente**; los factores de CO₂ de reciclaje y de energía (`EnergyFactors`) son referencias y deben rotularse "estimación". Exige que "producto limpio" signifique exactamente lo que verifica el contrato (criterios + firma de un auditor independiente), nada más.
 3. **Datos personales.** El sistema es mayormente público y pseudónimo (direcciones). Riesgos reales: direcciones de envío del comprador (hoy **no se guardan**; si se agregan, requieren diseño de privacidad y base legal), datos de contacto de tiendas, metadatos subidos a IPFS (**permanentes y públicos**: no subir datos personales). Verifica el estado de la legislación chilena aplicable (Ley 19.628 y su reforma, Ley 21.719) antes de afirmar plazos o requisitos.
 4. **Términos, privacidad y avisos**: borradores para revisión legal (uso del marketplace, escrow y disputas, responsabilidad del vendedor, testnet sin valor).
-5. **Activos digitales y protección del consumidor**: el TKN y los NFT deben presentarse sin promesas de rentabilidad; la comisión, los plazos de escrow y la política de disputas deben ser claros antes de mainnet.
+5. **Activos digitales y protección del consumidor**: el TKLN y los NFT deben presentarse sin promesas de rentabilidad; la comisión, los plazos de escrow y la política de disputas deben ser claros antes de mainnet.
 6. **Registros públicos**: tienda aprobada por compliance (`MERCHANT_ADMIN_ROLE`): define criterios escritos de aprobación y rechazo.
 
 ## Cómo trabajas

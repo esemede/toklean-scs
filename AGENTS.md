@@ -39,7 +39,7 @@ toklean-scs/                       contratos Solidity (Foundry) + backend TypeSc
 ├── src/                           contratos
 │   ├── *NFT.sol                   TreeNFT, RecyclingIdeaNFT, RecyclingBatchNFT, CircularProductNFT, CleanupActionNFT
 │   ├── common/                    ImpactNFTBase.sol, Types.sol
-│   ├── token/                     ToKleanToken (ERC-1155: TKN, REC, POR), TokenFaucet (sólo testnets)
+│   ├── token/                     ToKleanToken (ERC-1155: TKLN, REC, POR), TokenFaucet (sólo testnets)
 │   ├── staking/                   ToKleanStaking
 │   ├── governance/                ToKleanGovernance (DAO)
 │   ├── marketplace/               ToKleanMerchantRegistry, ToKleanCatalog, ToKleanMarketplace
@@ -115,12 +115,12 @@ como `hash + URI` (IPFS o Arweave).
 
 | Contrato | Qué hace |
 | --- | --- |
-| `ToKleanToken` (ERC-1155, 18 decimales) | id 1 **TKN** (utilidad y gobernanza, con tope), id 2 **REC** (recompensa quemable, sin tope), id 3 **POR** (Prueba de Reciclaje). Roles `MINTER`, `PAUSER`. |
-| `ToKleanStaking` | Stake de TKN que rinde REC a un APR lineal (12,5 % inicial, tope 50 %). `unstake` siempre disponible, incluso en pausa. |
-| `ToKleanGovernance` | DAO: voto con TKN en stake **un segundo antes** de crear la propuesta; quórum, timelock, aprobación del comité de compliance para propuestas de centros y fondos, pausa de emergencia del guardián (72 h, con 7 días entre pausas). |
-| `TokenFaucet` | 50 TKN por dirección cada 24 h. **Sólo testnets**: el constructor revierte en redes principales. |
+| `ToKleanToken` (ERC-1155, 18 decimales) | id 1 **TKLN** (utilidad y gobernanza, con tope; en los contratos desplegados la constante se llama `TKN` y no se renombra porque son inmutables), id 2 **REC** (recompensa quemable, sin tope), id 3 **POR** (Prueba de Reciclaje). Roles `MINTER`, `PAUSER`. |
+| `ToKleanStaking` | Stake de TKLN que rinde REC a un APR lineal (12,5 % inicial, tope 50 %). `unstake` siempre disponible, incluso en pausa. |
+| `ToKleanGovernance` | DAO: voto con TKLN en stake **un segundo antes** de crear la propuesta; quórum, timelock, aprobación del comité de compliance para propuestas de centros y fondos, pausa de emergencia del guardián (72 h, con 7 días entre pausas). |
+| `TokenFaucet` | 50 TKLN por dirección cada 24 h. **Sólo testnets**: el constructor revierte en redes principales. |
 
-Límites conocidos: el poder de voto es el TKN en stake (los ERC-721 no guardan historial de saldos, así que votar con
+Límites conocidos: el poder de voto es el TKLN en stake (los ERC-721 no guardan historial de saldos, así que votar con
 ellos permitiría doble voto); no hay delegación; el admin puede pausar el token, que bloquea transferencias, emisión y
 quema.
 
@@ -132,7 +132,7 @@ Tres contratos, cada uno < 10 KB (ver la nota de gas en §5). Los textos no se g
 | Contrato | Qué hace |
 | --- | --- |
 | `ToKleanMerchantRegistry` | Postulación, aprobación por compliance (`MERCHANT_ADMIN_ROLE`), suspensión y reputación (ventas y valoraciones 1-5 de compras reales). Rol `MARKETPLACE_ROLE` para el marketplace. |
-| `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKN/REC). Puede vincular un `CircularProductNFT` certificado: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta. Aquí vive la pausa. |
+| `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKLN/REC). Puede vincular un `CircularProductNFT` certificado: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta. Aquí vive la pausa. |
 | `ToKleanMarketplace` | Pedidos con escrow: Pagada → Enviada → Completada. Confirmación del comprador; si vence, cualquiera libera. Si el vendedor no envía a tiempo, el comprador se reembolsa solo. Disputas con árbitro (si nadie resuelve, el comprador recupera todo). Pagos *pull* (`withdraw`), comisión 2 %, POR al comprador de un producto limpio, `maxUnitPrice` contra front-running. |
 
 **Garantías:** ninguna cuenta que rechace tokens puede bloquear un pedido o una resolución; una venta nunca queda

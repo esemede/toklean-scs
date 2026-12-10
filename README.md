@@ -16,14 +16,14 @@ Todos heredan de `ImpactNFTBase`: `AccessControl`, pausa de emergencia, metadata
 
 | Contrato | Qué hace |
 | --- | --- |
-| `ToKleanToken` (ERC‑1155) | Un solo contrato, un id por token (18 decimales): **TKN** (id 1, utilidad y gobernanza, con tope), **REC** (id 2, recompensa quemable, sin tope) y **POR** (id 3, Prueba de Reciclaje). Roles `MINTER`/`PAUSER`, metadata on‑chain. |
-| `ToKleanStaking` | Stake de TKN que rinde REC a un APR lineal (12,5 % inicial, tope 50 %). El cambio de APR no es retroactivo. `unstake` siempre disponible, incluso en pausa. Guarda historial por instante para votar sobre un snapshot. |
-| `ToKleanGovernance` | DAO: voto con el TKN en stake **un segundo antes** de crearse la propuesta (resiste flash‑stake), quórum, timelock, aprobación del comité de compliance para propuestas de **centros** y **fondos**, y pausa de emergencia de 72 h del guardián (multisig 5‑de‑7) con espera de 7 días entre pausas. Los parámetros sólo cambian vía propuesta. |
-| `TokenFaucet` | 50 TKN por dirección cada 24 h. **Sólo testnets**: el constructor revierte en redes principales. |
+| `ToKleanToken` (ERC‑1155) | Un solo contrato, un id por token (18 decimales): **TKLN** (id 1, utilidad y gobernanza, con tope), **REC** (id 2, recompensa quemable, sin tope) y **POR** (id 3, Prueba de Reciclaje). Roles `MINTER`/`PAUSER`, metadata on‑chain. |
+| `ToKleanStaking` | Stake de TKLN que rinde REC a un APR lineal (12,5 % inicial, tope 50 %). El cambio de APR no es retroactivo. `unstake` siempre disponible, incluso en pausa. Guarda historial por instante para votar sobre un snapshot. |
+| `ToKleanGovernance` | DAO: voto con el TKLN en stake **un segundo antes** de crearse la propuesta (resiste flash‑stake), quórum, timelock, aprobación del comité de compliance para propuestas de **centros** y **fondos**, y pausa de emergencia de 72 h del guardián (multisig 5‑de‑7) con espera de 7 días entre pausas. Los parámetros sólo cambian vía propuesta. |
+| `TokenFaucet` | 50 TKLN por dirección cada 24 h. **Sólo testnets**: el constructor revierte en redes principales. |
 
 Decisiones y límites a tener presentes:
 
-- El poder de voto es el TKN en stake. El whitepaper menciona «1 NFT = 1 voto ponderado»: los ERC‑721 de impacto no guardan historial de saldos, así que votar con ellos permitiría doble voto moviendo el NFT. Una extensión segura requeriría un NFT con checkpoints o un registro de «NFT verificados» con snapshot.
+- El poder de voto es el TKLN en stake. El whitepaper menciona «1 NFT = 1 voto ponderado»: los ERC‑721 de impacto no guardan historial de saldos, así que votar con ellos permitiría doble voto moviendo el NFT. Una extensión segura requeriría un NFT con checkpoints o un registro de «NFT verificados» con snapshot.
 - Sin delegación de votos.
 - El admin (Safe) puede pausar el token, que bloquea toda transferencia, emisión y quema. Es el control de emergencia previsto.
 
@@ -43,7 +43,7 @@ Tres contratos (cada uno < 10 KB, ver nota de gas) y un backend:
 | Pieza | Qué hace |
 | --- | --- |
 | `ToKleanMerchantRegistry` | Comercios: postulación, aprobación del comité de compliance (`MERCHANT_ADMIN_ROLE`), suspensión y reputación (ventas y valoraciones 1‑5 de compras reales). |
-| `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKN/REC). Una publicación puede vincular un `CircularProductNFT` **certificado**: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta; si la certificación se revoca, la publicación deja de estar disponible. Aquí vive la pausa. |
+| `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKLN/REC). Una publicación puede vincular un `CircularProductNFT` **certificado**: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta; si la certificación se revoca, la publicación deja de estar disponible. Aquí vive la pausa. |
 | `ToKleanMarketplace` | Pedidos con **escrow**: Pagada → Enviada → Completada. El comprador confirma o, vencida la ventana, cualquiera libera; si el vendedor no envía a tiempo el comprador se reembolsa solo; disputas resueltas por el árbitro (y, si nadie resuelve, el comprador recupera todo). Pagos *pull* (`withdraw`), comisión (2 %), POR al comprador de un producto limpio, `maxUnitPrice` anti front‑running. |
 | `backend/` | Indexa eventos, verifica y sirve la metadata, API de catálogo con búsqueda, subidas firmadas y keeper. Ver `backend/README.md`. |
 

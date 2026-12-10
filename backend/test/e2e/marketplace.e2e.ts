@@ -163,7 +163,7 @@ describe('backend contra una cadena real', () => {
     const stats = (await get('/v1/stats')).body;
     expect(stats).toMatchObject({ merchants: 2, completedOrders: 2, orders: 5 });
     // 120 (banca) + 2 x 9,5 (bolsas)
-    expect(stats.volume.TKN).toBe(parseEther('139').toString());
+    expect(stats.volume.TKLN).toBe(parseEther('139').toString());
   });
 
   it('rejects uploads from accounts that are not approved merchants and unsigned requests', async () => {

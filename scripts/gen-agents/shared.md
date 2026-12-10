@@ -15,6 +15,8 @@ mensajes al usuario); los identificadores de código van en inglés.
 | Dinero | Sin valor | Real: todo cambio exige auditoría, multisig y aprobación humana explícita |
 | Estado | Desplegado y en uso (`deployments/11155111.json`) | No existe todavía |
 
+**Moneda.** El ticker del token de utilidad y gobernanza es **TKLN** (también REC y POR). En los contratos desplegados el id 1 del ERC-1155 se llama `TKN` (constante `TKN()`): no se renombra porque lo desplegado es inmutable; en toda la interfaz, API, documentación y mensajes se escribe **TKLN**.
+
 **Arquitectura en una línea.** Los contratos son inmutables y la fuente de verdad; el backend indexa eventos (el evento solo marca "qué cambió" y el
 estado se relee del contrato) y sirve la API y `/v1/logs`; el frontend lee la API y la cadena, y firma con la wallet del usuario. Los archivos
 (imágenes, evidencias) van a IPFS vía Pinata. Los metadatos se verifican contra el hash guardado on-chain.
