@@ -502,3 +502,18 @@ foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confi
 - `ToKleanCatalog.setLiving` (una sola vez): al vender, el pasaporte va a `LivingProduct` y no al comprador.
 - Scripts: `DeployProductV2`, `DeployLiving`, `DeployMarketplace` (lee `.LivingProduct`); multiplicadores de gas en el `Makefile`
   (695 / 720 / 710). Foundry no está en el entorno de Claude Code: bajar `forge` y `solc` requiere permisos explícitos.
+
+## Direcciones vigentes (despliegue del 2026-12-05)
+
+**Contratos en Sepolia** (`deployments/11155111.json`; despliegue completo del 2026-12-05, antes: ver historial de git).
+Reutilizados: TreeNFT `0x38253411B52cE8648e1B8E3478E0159BBa7Dc05c`, RecyclingIdeaNFT `0x1749f719acf82425B14e507513157D1D161Ca1b1`, RecyclingBatchNFT `0xb6A3Cf654A910337030A4D8CE143900e01B0C228`,
+CleanupActionNFT `0xa7A5248CF4045F19fdBDD04013d15F9affEA4832`. Nuevos: ToKleanToken (ticker **TKLN**; la constante del contrato se llama `TKN`) `0xd0489bB3E799d8a25cDAe77D415b6e140FbA4544`,
+ToKleanStaking `0x07566772769430fB57385223E88b26c33c8A8061`, ToKleanGovernance `0xf1DE828b6EaAab0c63B42009c59f6C25040ea141`, TokenFaucet `0xC94430023dBB61acF214768D0e338D6e3A83Bb7c`,
+EnergyFactors `0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237`, CircularProductNFT v2 `0x8508E342a8A8931F12DfEbE31748489d603279Ca`, LivingProduct `0x4c639e4EEb96384413C2E92b03976772F4cE7221`,
+ToKleanMerchantRegistry `0xdD6ab952c8536Dc82fFc69E3CE07702a9149b545`, ToKleanCatalog `0x601294F0Da9f408AFe39Fc339ABD896559Cc6087`, ToKleanMarketplace `0xA5F1e833F4a511D19B5055eB0ba20f7b58dA6b4c`.
+Admin final y tesorería: `0x48332BEf71a2f41E7EAf4d1d57891828633A6360`. Comité `0x210a91920F4F938E917022D79F4703011235827A`, árbitro `0xE44Dc74EF5Ed5C55471500C36fFd9A6B047EF59F`, fabricante `0xf30a2092546Fb315fB4d2CE5094db5558770D73C`, auditor `0xdBfAC9D0d51bae7148fc6E36AbC32ae80e6cFBc2`
+(cuentas de testnet de los agentes; claves solo en la sesión del agente; ver `toklean-scs/docs/WALLETS.md`).
+Bloques de inicio: impacto 11841856, economía/marketplace/producto v2 12275972.
+Comisión del marketplace 2 %, POR 10 %, ventanas de 7 d (envío), 14 d (confirmación) y 30 d (resolución).
+
+Las tablas de direcciones anteriores en este documento son **históricas**. Las 6 concesiones de roles de los lotes (`deployments/11155111.admin-actions.md`) las firma el admin.
