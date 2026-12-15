@@ -21,6 +21,10 @@ export interface Env {
   MERCHANT_REGISTRY: string;
   CATALOG: string;
   MARKETPLACE: string;
+  /** Fase comunidad (opcionales): RuleBook, ImpactLedger y su bloque de despliegue. */
+  RULE_BOOK?: string;
+  IMPACT_LEDGER?: string;
+  COMMUNITY_START_BLOCK?: string;
 
   CORS_ORIGINS?: string;
   ALLOWED_HOSTS?: string;
@@ -83,6 +87,9 @@ export function readConfig(env: Env): WorkerConfig {
     ToKleanCatalog: env.CATALOG,
     ToKleanMarketplace: env.MARKETPLACE,
     marketplaceStartBlock: int(env.MARKETPLACE_START_BLOCK, 0),
+    RuleBook: env.RULE_BOOK || undefined,
+    ImpactLedger: env.IMPACT_LEDGER || undefined,
+    communityStartBlock: env.COMMUNITY_START_BLOCK ? int(env.COMMUNITY_START_BLOCK, 0) : undefined,
   });
   return {
     rpcUrl: base.RPC_URL,

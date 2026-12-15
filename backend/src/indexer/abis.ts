@@ -6,3 +6,4 @@ export {
   toKleanTokenAbi as tokenAbi,
   circularProductNFTAbi as productAbi,
 } from '../generated/abis.ts';
+export { ruleBookAbi, impactLedgerAbi } from '../generated/abis.ts';

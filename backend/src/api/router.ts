@@ -1,5 +1,7 @@
+import type { Address } from 'viem';
 import { z } from 'zod';
 import { RateLimiter } from '../auth.ts';
+import { CommunityService } from '../community/service.ts';
 import type { Deployment } from '../deployment-schema.ts';
 import type { ChainReader } from '../indexer/chain.ts';
 import type { Indexer } from '../indexer/indexer.ts';
@@ -23,10 +25,19 @@ export interface ApiDeps {
   uploadsPerHour: number;
   /** Índice de logs crudos (sólo en el Worker). Sin él, `/v1/logs` responde 404. */
   logs?: LogsSource;
+  /** Fase comunidad (RuleBook + ImpactLedger). Sin ella, `/v1/community/*` responde 404. */
+  community?: CommunityService;
   now?: () => number;
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+
+const communityQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  producer: address.optional(),
+  attester: address.optional(),
+  passportId: z.string().regex(/^\d{1,30}$/).optional(),
+});
 
 const MAX_LOGS_LIMIT = 5000;
 const logsQuery = z.object({ address: address.optional(), limit: z.coerce.number().int().min(1).max(MAX_LOGS_LIMIT).default(2000) });
@@ -76,7 +87,9 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
             registry: deps.deployment.ToKleanMerchantRegistry,
             catalog: deps.deployment.ToKleanCatalog,
             marketplace: deps.deployment.ToKleanMarketplace,
+            ...(deps.community ? { ruleBook: deps.community.deps.addresses.ruleBook, impactLedger: deps.community.deps.addresses.impactLedger } : {}),
           },
+          ...(deps.community?.deps.startBlock !== undefined ? { communityStartBlock: deps.community.deps.startBlock } : {}),
           paymentTokens: PAYMENT_SYMBOLS,
           categories: CATEGORIES,
           uploads: { maxMediaBytes: MAX_MEDIA_BYTES, mediaTypes: MEDIA_TYPES, maxMetadataBytes: MAX_METADATA_BYTES, durable: deps.store.durable },
@@ -90,6 +103,64 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
       if (!deps.logs) throw new ApiError(404, 'not_found', 'Este backend no indexa logs');
       const q = logsQuery.parse(params);
       return json(await deps.logs.page({ address: q.address, limit: q.limit }), {}, cache);
+    }
+
+    if (method === 'GET' && path.startsWith('/v1/community/')) {
+      const c = deps.community;
+      if (!c) throw new ApiError(404, 'not_found', 'Este backend no indexa la fase comunidad');
+      const q = communityQuery.parse(params);
+      const meta = (d: { lastBlock: number; truncated: boolean }) => ({ lastBlock: d.lastBlock, truncated: d.truncated });
+
+      // Reglas vigentes: se leen del contrato (autoritativo), con el URI del documento que sólo vive en el evento.
+      if (path === '/v1/community/rules') {
+        const [rules, d] = await Promise.all([c.readRules(20), c.data()]);
+        const uris = new Map(d.events.filter((e) => e.name === 'RulesPublished').map((e) => [e.args.version, e.args.uri]));
+        return json(
+          { activeVersion: rules.active, versionCount: rules.count, versions: rules.versions.map((v) => ({ ...v, uri: uris.get(String(v.version)) ?? null, active: v.version === rules.active })) },
+          {},
+          cache,
+        );
+      }
+
+      if (path === '/v1/community/ranking') {
+        const d = await c.data();
+        return json({ items: CommunityService.ranking(d.events, q.limit), ...meta(d) }, {}, cache);
+      }
+
+      // Puntos por cuenta: el total finalizado se lee del contrato; el detalle sale de los eventos.
+      const pts = /^\/v1\/community\/points\/(0x[0-9a-fA-F]{40})$/.exec(path);
+      if (pts) {
+        const addr = pts[1] as Address;
+        const key = addr.toLowerCase();
+        const [points, d] = await Promise.all([c.readPoints(addr), c.data()]);
+        const mine = d.events.filter((e) => e.name === 'Finalized' && e.args.producer?.toLowerCase() === key);
+        const claimed = d.events.filter((e) => e.name === 'RecClaimed' && e.args.producer?.toLowerCase() === key);
+        const sum = (xs: typeof mine, k: string) => xs.reduce((t, e) => t + BigInt(e.args[k] ?? '0'), 0n).toString();
+        return json(
+          { address: addr, points: points.toString(), finalizedPassports: mine.length, recClaims: claimed.length, pointsConverted: sum(claimed, 'pointsConverted'), recMinted: sum(claimed, 'recMinted'), ...meta(d) },
+          {},
+          cache,
+        );
+      }
+
+      // Atestaciones y desafíos: línea de tiempo de eventos y estado por pasaporte (orientativo; el contrato manda).
+      if (path === '/v1/community/attestations') {
+        const d = await c.data();
+        const lc = (v?: string) => v?.toLowerCase();
+        const passports = [...CommunityService.summarize(d.events).values()]
+          .filter((p) => (!q.passportId || p.passportId === q.passportId) && (!q.producer || p.producer?.toLowerCase() === lc(q.producer)) && (!q.attester || p.attester?.toLowerCase() === lc(q.attester)))
+          .sort((a, b) => b.events[b.events.length - 1]!.block - a.events[a.events.length - 1]!.block)
+          .slice(0, q.limit)
+          .map((p) => ({ ...p, events: p.events.slice().reverse() }));
+        return json({ items: passports, ...meta(d) }, {}, cache);
+      }
+
+      // Eventos que conviene vigilar: reglas publicadas, apelaciones y cambios de roles.
+      if (path === '/v1/community/alerts') {
+        const d = await c.data();
+        return json({ items: d.events.filter(CommunityService.isAlert).slice(0, q.limit), ...meta(d) }, {}, cache);
+      }
+      throw new ApiError(404, 'not_found', 'Ruta inexistente');
     }
 
     if (method === 'GET' && path === '/v1/listings') {

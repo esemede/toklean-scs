@@ -402,6 +402,15 @@ Al cambiar `LOGS_ADDRESSES` (por ejemplo, tras redesplegar contratos) hay que fi
 los logs de contratos anteriores quedan en la tabla `logs` y se siguen sirviendo por dirección, pero no se indexa su
 historial.
 
+#### Fase comunidad (RuleBook e ImpactLedger)
+
+Con `RULE_BOOK`, `IMPACT_LEDGER` y `COMMUNITY_START_BLOCK` (más ambas direcciones en `LOGS_ADDRESSES`) el Worker sirve
+`/v1/community/{rules,points/:address,ranking,attestations,alerts}` y escribe líneas `ALERT ...` en los logs del cron para
+`RulesPublished`, `ChallengesReset`, `Pardoned`, `RoleGranted` y `RoleRevoked`. Reglas vigentes y puntos se leen del
+contrato; ranking, atestaciones y alertas salen de los logs indexados. El índice sólo avanza hacia delante: para traer el
+historial de estos contratos hay que rebobinar el cursor una vez (`UPDATE meta SET value='{"lastBlock":12344702}' WHERE
+key='logs'`, idempotente) y sólo si la cabeza está a <8.000 bloques de ese valor con el RPC público. Desplegar con `--keep-vars`.
+
 ### 5.3 Alternativa Node / Docker
 
 `src/server.ts` (`pnpm start`) y `backend/Dockerfile` (contexto: raíz de `toklean-scs`) sirven el mismo núcleo en
