@@ -278,8 +278,8 @@ Datos de la API de GitHub al **2026-12-05** (estrellas y último *push*). "Licen
 | 1 | **Orden de trabajo**: terminar el despliegue v2 antes de construir `RuleBook`/`ImpactLedger` (lo nuevo se despliega como contratos adicionales). | **Decidido (2026-12-10)**: sí. El despliegue v2 en Sepolia está hecho; falta que el admin firme las 6 concesiones de roles de los lotes y el cambio de Worker y frontend. |
 | 2 | **Peso de voto**: TKLN en stake **+ bono acotado por puntos de impacto** (tope +50 %). Además, el ticker de la moneda pasa a **TKLN**. | **Decidido (2026-12-10)**: sí, híbrido con tope; ticker **TKLN** en toda la interfaz, API y documentación (la constante `TKN` de los contratos desplegados se conserva por inmutabilidad). |
 | 3 | **Precios en CLP**: solo como referencia visual; el pago se hace en TKLN o REC. El cobro real en pesos queda como plugin posterior con revisión legal y tributaria. | **Decidido (2026-12-10)**: sí. |
-| 4 | **Primeros plugins oficiales**: inventario/balance de masas propio + conector InvenTree. | Propuesto, sin responder. |
-| 5 | **Modelo de planes** (qué es gratis y qué de pago). | Lo define la gobernanza; mientras, todo gratis en testnet. |
-| 6 | **Quién valida comercios y descripciones**. | Comité de compliance (hoy cuenta del equipo) → comité elegido por la comunidad en la fase 2. |
-| 7 | **Presupuesto de REC por época**. | Fijarlo con `contador` antes de activar la emisión. |
-| 8 | **Factores de impacto iniciales**. | Armarlos con fuentes públicas (openLCA/Brightway/EPA WARM) y revisión técnica; hasta entonces, valores marcados "estimación". |
+| 4 | **Primeros plugins oficiales**: inventario/balance de masas propio + conector InvenTree. | **Decidido (2026-12-15)**: sí. |
+| 5 | **Modelo de planes** (qué es gratis y qué de pago). | **Decidido (2026-12-15)**: lo define la gobernanza; mientras, todo gratis en testnet. |
+| 6 | **Quién valida comercios y descripciones**. | **Decidido (2026-12-15)**: comité de compliance (hoy cuenta de testnet operada por el equipo de agentes, rotable por el admin) → comité elegido por la comunidad en la fase 2. Las aprobaciones de tiendas las ejecuta el agente, con criterios escritos, y quedan registradas en la cadena. |
+| 7 | **Presupuesto de REC por época**. | **Decidido (2026-12-15)**: lo propone `contador` (con escenarios de escasez/abundancia) y lo aprueba el usuario antes de activar la emisión. |
+| 8 | **Factores de impacto iniciales**. | **Decidido (2026-12-15)**: armarlos con fuentes públicas (openLCA/Brightway/EPA WARM) y revisión técnica; hasta entonces, valores marcados "estimación". Primero el factor de la red eléctrica de Chile (con fuente oficial) para `EnergyFactors`. |
