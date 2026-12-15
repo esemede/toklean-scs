@@ -121,3 +121,29 @@ Ejemplo `cast` (dirección del contrato desde `deployments/<chainId>.json`, hoy 
 `cast send <EnergyFactors> "setFactor(uint8,uint32)" 1 200 --rpc-url <rpc> --account <admin>` por cada llamada.
 En testnet puede hacerse directo; en mainnet pasa por multisig y aprobación humana explícita. Tras ejecutar, anotar fecha,
 valores, fuentes y hash de la transacción aquí y en `CONTEXT.md`.
+
+---
+
+## Verificación contra fuentes primarias (2026-12-15)
+
+**Confirmado — IPCC AR5 WGIII, Annex III, Tabla A.III.2** (PDF oficial `ipcc.ch/site/assets/uploads/2018/02/ipcc_wg3_ar5_annex-iii.pdf`, leído directamente). Emisiones de ciclo de vida, gCO2eq/kWh, mín / **mediana** / máx:
+
+| Tecnología | Mín / **Mediana** / Máx |
+|---|---|
+| Carbón (PC) | 740 / **820** / 910 |
+| Gas ciclo combinado | 410 / **490** / 650 |
+| Biomasa dedicada | 130 / **230** / 420 |
+| Geotermia | 6,0 / **38** / 79 |
+| Hidráulica | 1,0 / **24** / 2200 |
+| Nuclear | 3,7 / **12** / 110 |
+| Solar FV techo | 26 / **41** / 60 |
+| Solar FV utility | 18 / **48** / 180 |
+| Eólica onshore | 7,0 / **11** / 56 |
+| Eólica offshore | 8,0 / **12** / 35 |
+
+Consecuencia: `Renewable` = 40 queda dentro del rango de FV/geotermia/hidráulica, pero depende de la mezcla (eólica ~11, FV ~41–48).
+
+**Hallazgo nuevo — SEN Chile.** Energía Abierta (CNE/Ministerio de Energía) indica que la metodología del factor cambió con la **Res. Ex. 61/2026**: los valores desde enero de 2026 pueden presentar **discontinuidad** con la serie histórica. Por eso 202,1 g/kWh (2024) no debe usarse sin revisar la serie actual y la resolución. Los datos están en `apidocs.cne.cl` (host bloqueado en la sesión): **sin confirmar**.
+
+**Sin confirmar:** serie SEN 2021–2026 y valor vigente; factores de diésel, gasolina y leña de HuellaChile (no localizados en la página principal).
+**Acción humana:** abrir `https://energiaabierta.cl/visualizaciones/factor-de-emision-sic-sing/` y la Res. Ex. 61/2026 y anotar el valor vigente y su alcance (¿operacional?, ¿residual?).
