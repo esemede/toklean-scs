@@ -41,6 +41,7 @@ contract RuleBookTest is Test {
         assertEq(p.epochRecBudget, 0, "la emision parte apagada");
         assertEq(p.challengeWindow, 3 days);
         assertEq(p.epochLength, 7 days);
+        assertEq(p.producerCapBps, 2_500);
         for (uint256 i; i < 16; ++i) {
             assertEq(p.materialWeightBps[i], 10_000);
         }
@@ -97,7 +98,7 @@ contract RuleBookTest is Test {
     }
 
     function test_RevertWhen_InvalidParams() public {
-        for (uint256 i; i < 25; ++i) {
+        for (uint256 i; i < 26; ++i) {
             RuleBook.Params memory p = _params();
             if (i < 16) p.materialWeightBps[i] = 10_001;
             else if (i == 16) p.reuseBonusBps = 10_001;
@@ -108,7 +109,8 @@ contract RuleBookTest is Test {
             else if (i == 21) p.epochLength = 0;
             else if (i == 22) p.challengeWindow = 0;
             else if (i == 23) p.recPerPointE18 = 1 ether + 1;
-            else p.epochRecBudget = 1_000_000 ether + 1;
+            else if (i == 24) p.epochRecBudget = 1_000_000 ether + 1;
+            else p.producerCapBps = 0;
             vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, i));
             vm.prank(admin);
             rules.publish(DOC2, "", p);
@@ -154,6 +156,37 @@ contract RuleBookTest is Test {
         assertEq(rules.MAX_CHALLENGE_WINDOW(), 30 days);
         assertEq(rules.MAX_EPOCH_REC_BUDGET(), 1_000_000 ether);
         assertEq(rules.MAX_REC_PER_POINT(), 1 ether);
+        assertEq(rules.MAX_POINTS_PER_KG(), 100_000);
+    }
+
+    /// @dev N8 (re-auditoría): `maxPointsPerKg` tiene tope duro; N6: `producerCapBps` en [1, 10.000].
+    function test_PointsPerKgAndProducerCapHardLimits() public {
+        RuleBook.Params memory p = _params();
+        p.maxPointsPerKg = 100_001;
+        vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 20));
+        vm.prank(admin);
+        rules.publish(DOC2, "", p);
+        p.maxPointsPerKg = type(uint64).max;
+        vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 20));
+        vm.prank(admin);
+        rules.publish(DOC2, "", p);
+        p = _params();
+        p.producerCapBps = 10_001;
+        vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 25));
+        vm.prank(admin);
+        rules.publish(DOC2, "", p);
+        assertEq(rules.versionCount(), 1);
+
+        p = _params();
+        p.maxPointsPerKg = 100_000;
+        p.producerCapBps = 10_000;
+        vm.prank(admin);
+        rules.publish(DOC2, "", p);
+        p.producerCapBps = 1;
+        vm.prank(admin);
+        rules.publish(DOC2, "", p);
+        assertEq(rules.paramsOf(3).maxPointsPerKg, 100_000);
+        assertEq(rules.paramsOf(3).producerCapBps, 1);
     }
 
     function test_BoundaryParamsAreAccepted() public {

@@ -43,8 +43,8 @@ contract MockPassport is IImpactPassport {
 contract HeavyReceiver {
     uint256[200] slots;
 
-    function claim(ImpactLedger l, uint256 id) external returns (uint256) {
-        return l.claimRec(id);
+    function claim(ImpactLedger l, uint256 id) external returns (uint256 rec) {
+        (, rec) = l.claimRec(id, address(this));
     }
 
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external returns (bytes4) {
@@ -70,12 +70,12 @@ contract ReentrantProducer {
         otherId = other;
     }
 
-    function claim(uint256 id) external returns (uint256) {
-        return ledger.claimRec(id);
+    function claim(uint256 id) external returns (uint256 rec) {
+        (, rec) = ledger.claimRec(id, address(this));
     }
 
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external returns (bytes4) {
-        try ledger.claimRec(otherId) {
+        try ledger.claimRec(otherId, address(this)) {
             reentered = true;
         } catch {}
         return this.onERC1155Received.selector;
@@ -116,6 +116,7 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         p.recPerPointE18 = rate;
         p.epochRecBudget = budget;
         p.epochLength = epochLen;
+        p.producerCapBps = 10_000; // un solo productor en estas pruebas; el tope por productor (N6) va aparte
         vm.prank(admin);
         r.publish(DOC, "v", p);
     }
@@ -135,9 +136,9 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         ledger.challenge(id, bytes32(uint256(2)), "x");
     }
 
-    function _claim(uint256 id) internal returns (uint256) {
+    function _claim(uint256 id) internal returns (uint256 rec) {
         vm.prank(manufacturer);
-        return ledger.claimRec(id);
+        (, rec) = ledger.claimRec(id, manufacturer);
     }
 
     // H1: finalizar con la emisión apagada ya no hace perder el REC: queda reclamable y se cobra al encenderla.
@@ -146,14 +147,14 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         vm.warp(block.timestamp + 3 days + 1);
         vm.prank(stranger);
         ledger.finalize(id);
-        assertEq(ledger.recClaimable(id), 5 ether);
+        assertEq(ledger.pointsUnclaimed(id), 5_000);
         vm.expectRevert(ImpactLedger.BudgetExhausted.selector);
         _claim(id);
 
         _pub(rules, 1e15, 10 ether, 7 days); // la gobernanza activa la emisión después
         assertEq(_claim(id), 5 ether);
         assertEq(token.balanceOf(manufacturer, REC), 5 ether);
-        assertEq(ledger.recClaimable(id), 0);
+        assertEq(ledger.pointsUnclaimed(id), 0);
     }
 
     // H2: cambiar `epochLength` no reabre la ventana en curso: nunca más que el presupuesto por ventana.
@@ -186,15 +187,21 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         assertEq(ledger.windowLength(), 1 days);
     }
 
-    // H3: el atestador y el productor no pueden impugnar.
+    // H3: el atestador y el productor no pueden impugnar (ni siquiera si el atestador perdió su rol, N1).
     function test_H3_ConflictedChallengersAreRejected() public {
         uint256 id = _attested(1_000);
         bytes32 role = ledger.CHALLENGER_ROLE();
+        bytes32 attesterRole = ledger.ATTESTER_ROLE();
         vm.startPrank(admin);
         ledger.grantRole(role, verifier);
         ledger.grantRole(role, manufacturer);
         vm.stopPrank();
 
+        vm.expectRevert(ImpactLedger.ChallengerIsAttester.selector);
+        vm.prank(verifier);
+        ledger.challenge(id, bytes32(uint256(2)), "x");
+        vm.prank(admin);
+        ledger.revokeRole(attesterRole, verifier);
         vm.expectRevert(ImpactLedger.ConflictedChallenger.selector);
         vm.prank(verifier);
         ledger.challenge(id, bytes32(uint256(2)), "x");
@@ -290,7 +297,7 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
             (bool ok,) = address(l).call{gas: g}(abi.encodeCall(ImpactLedger.finalize, (1)));
             if (ok) {
                 sawSuccess = true;
-                assertEq(l.recClaimable(1), 5 ether, "finalizar con poco gas no reduce lo reclamable");
+                assertEq(l.pointsUnclaimed(1), 5_000, "finalizar con poco gas no reduce lo pendiente");
             } else {
                 assertEq(uint8(l.attestationOf(1).status), uint8(ImpactLedger.Status.Pending));
             }
@@ -302,7 +309,7 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         l.finalize(1);
         vm.expectRevert(ImpactLedger.NotProducer.selector);
         vm.prank(stranger);
-        l.claimRec(1);
+        l.claimRec(1, stranger);
         assertEq(prod.claim(l, 1), 5 ether);
         assertEq(token.balanceOf(address(prod), REC), 5 ether);
     }
@@ -330,7 +337,7 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         assertEq(prod.claim(1), 5 ether);
         assertFalse(prod.reentered(), "la reentrada debe fallar");
         assertEq(l.windowSpent(), 5 ether);
-        assertEq(l.recClaimable(2), 5 ether);
+        assertEq(l.pointsUnclaimed(2), 5_000);
         assertEq(prod.claim(2), 1 ether, "solo lo que queda del presupuesto");
         assertEq(l.windowSpent(), 6 ether);
         assertEq(token.balanceOf(address(prod), REC), 6 ether);
@@ -351,7 +358,7 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         products.certify(id, false, EV, URI);
 
         vm.expectEmit(address(ledger));
-        emit ImpactLedger.Voided(id, stranger);
+        emit ImpactLedger.Voided(id, stranger, verifier, 1);
         vm.prank(stranger);
         ledger.voidAttestation(id);
         ImpactLedger.Attestation memory a = ledger.attestationOf(id);
@@ -400,21 +407,11 @@ contract ImpactLedgerSecurityTest is MarketplaceBase {
         vm.expectRevert(RuleBook.ZeroAddress.selector);
         new RuleBook(address(0), DOC, "v1");
     }
-
-    // H10: el evento de finalización lleva la época y la versión de reglas usadas.
-    function test_H10_FinalizedEventCarriesEpochAndVersion() public {
-        _pub(rules, 2e15, 10 ether, 7 days); // versión 2
-        uint256 id = _attested(1_000);
-        _pub(rules, 3e15, 10 ether, 14 days); // versión 3, vigente al finalizar
-        vm.warp(block.timestamp + 3 days + 1);
-        vm.expectEmit(address(ledger));
-        emit ImpactLedger.Finalized(id, manufacturer, 1_000, 3 ether, block.timestamp / 14 days, 3);
-        ledger.finalize(id);
-    }
 }
 
-/// @dev Actor aleatorio para el invariante: atesta, impugna, anula, finaliza, reclama, cambia la duración de la época
-///      y avanza el tiempo. Registra en "fantasmas" lo que debería haber pasado.
+/// @dev Actor aleatorio para el invariante: atesta, impugna, anula, quita y devuelve el rol de atestador, finaliza,
+///      reclama, cambia la duración de la época y avanza el tiempo. Registra en "fantasmas" lo que debería haber
+///      pasado.
 contract ImpactHandler is Test {
     ImpactLedger public l;
     RuleBook public r;
@@ -428,8 +425,10 @@ contract ImpactHandler is Test {
     uint256 public constant IDS = 12;
     uint256 public ghostPoints;
     uint256 public ghostMinted;
+    uint256 public ghostConverted;
     bool public pointsMovedOutsideFinalize;
     bool public windowOverspent;
+    bool public producerOverspent;
 
     constructor(
         ImpactLedger l_,
@@ -472,6 +471,19 @@ contract ImpactHandler is Test {
         try l.voidAttestation(id) {} catch {}
     }
 
+    function toggleAttester(uint256 who) external pointsUnchanged {
+        address a = attesters[who % 3];
+        bytes32 role = l.ATTESTER_ROLE();
+        vm.startPrank(admin);
+        if (l.hasRole(role, a)) l.revokeRole(role, a);
+        else l.grantRole(role, a);
+        vm.stopPrank();
+    }
+
+    function voidAny(uint256 seed) external pointsUnchanged {
+        try l.voidAttestation(seed % IDS + 1) {} catch {}
+    }
+
     function finalize(uint256 seed) external {
         uint256 id = seed % IDS + 1;
         uint256 before = l.pointsOf(producer);
@@ -482,12 +494,25 @@ contract ImpactHandler is Test {
     }
 
     function claim(uint256 seed) external pointsUnchanged {
-        uint256 budget = r.paramsOf(r.activeVersion()).epochRecBudget;
+        RuleBook.Params memory p = r.paramsOf(r.activeVersion());
         vm.prank(producer);
-        try l.claimRec(seed % IDS + 1) returns (uint256 got) {
+        try l.claimRec(seed % IDS + 1, producer) returns (uint256 conv, uint256 got) {
+            ghostConverted += conv;
             ghostMinted += got;
         } catch {}
-        if (l.windowSpent() > budget) windowOverspent = true;
+        if (l.windowSpent() > p.epochRecBudget) windowOverspent = true;
+        if (
+            l.spentByProducer(l.windowStart(), producer)
+                > uint256(p.epochRecBudget) * p.producerCapBps / 10_000
+        ) {
+            producerOverspent = true;
+        }
+    }
+
+    function totalUnclaimed() external view returns (uint256 sum) {
+        for (uint256 i = 1; i <= IDS; ++i) {
+            sum += l.pointsUnclaimed(i);
+        }
     }
 
     function setEpochLength(uint256 len) external pointsUnchanged {
@@ -502,8 +527,9 @@ contract ImpactHandler is Test {
     }
 }
 
-/// @notice Invariantes del libro de impacto: el REC emitido en una ventana nunca supera el presupuesto, los puntos
-///         sólo suben con `finalize` y todo lo emitido corresponde a reclamos del productor.
+/// @notice Invariantes del libro de impacto: el REC emitido en una ventana nunca supera el presupuesto ni el tope por
+///         productor, los puntos sólo suben con `finalize`, puntos pendientes + convertidos = puntos acreditados, y
+///         todo lo emitido corresponde a reclamos del productor.
 contract ImpactLedgerInvariantTest is StdInvariant, Test {
     uint128 constant BUDGET = 10 ether;
     ImpactHandler handler;
@@ -539,6 +565,16 @@ contract ImpactLedgerInvariantTest is StdInvariant, Test {
     function invariant_WindowSpentNeverExceedsBudget() public view {
         assertLe(ledger.windowSpent(), BUDGET);
         assertFalse(handler.windowOverspent());
+    }
+
+    function invariant_ProducerNeverExceedsItsShare() public view {
+        // `producerCapBps` de la versión 1 (25 %); el handler sólo cambia la duración de la época.
+        assertLe(ledger.spentByProducer(ledger.windowStart(), producer), uint256(BUDGET) * 2_500 / 10_000);
+        assertFalse(handler.producerOverspent());
+    }
+
+    function invariant_UnclaimedPlusConvertedEqualsCredited() public view {
+        assertEq(handler.totalUnclaimed() + handler.ghostConverted(), ledger.pointsOf(producer));
     }
 
     function invariant_PointsOnlyRiseWithFinalize() public view {

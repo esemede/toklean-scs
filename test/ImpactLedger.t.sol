@@ -33,17 +33,28 @@ contract ImpactLedgerTest is MarketplaceBase {
         string uri
     );
     event Challenged(
-        uint256 indexed passportId, address indexed challenger, bytes32 evidenceHash, string uri
+        uint256 indexed passportId,
+        address indexed challenger,
+        address indexed attester,
+        uint256 attempt,
+        bytes32 evidenceHash,
+        string uri
     );
     event Finalized(
         uint256 indexed passportId,
         address indexed producer,
         uint256 points,
-        uint256 recClaimable,
-        uint256 epoch,
-        uint256 ruleVersion
+        uint256 ruleVersion,
+        uint256 timestamp
     );
-    event RecClaimed(uint256 indexed passportId, address indexed producer, uint256 amount);
+    event RecClaimed(
+        uint256 indexed passportId,
+        address indexed producer,
+        address indexed to,
+        uint256 pointsConverted,
+        uint256 recMinted,
+        uint256 pointsRemaining
+    );
 
     function setUp() public override {
         super.setUp();
@@ -69,6 +80,7 @@ contract ImpactLedgerTest is MarketplaceBase {
         p.epochRecBudget = budget;
         p.challengeWindow = window;
         p.epochLength = epochLength;
+        p.producerCapBps = 10_000; // un solo productor en estas pruebas; el tope por productor (N6) va aparte
         vm.prank(admin);
         rules.publish(DOC, "ipfs://reglas", p);
     }
@@ -97,9 +109,9 @@ contract ImpactLedgerTest is MarketplaceBase {
         return token.balanceOf(who, REC);
     }
 
-    function _claim(uint256 passportId) internal returns (uint256) {
+    function _claim(uint256 passportId) internal returns (uint256 rec) {
         vm.prank(manufacturer);
-        return ledger.claimRec(passportId);
+        (, rec) = ledger.claimRec(passportId, manufacturer);
     }
 
     // ------------------------------------------------------------ attest
@@ -192,7 +204,7 @@ contract ImpactLedgerTest is MarketplaceBase {
         uint256 id = _attested(5_000);
         vm.warp(block.timestamp + WINDOW);
         vm.expectEmit(address(ledger));
-        emit Challenged(id, challenger, EV, URI);
+        emit Challenged(id, challenger, verifier, 1, EV, URI);
         vm.prank(challenger);
         ledger.challenge(id, EV, URI);
         assertEq(uint8(ledger.attestationOf(id).status), uint8(ImpactLedger.Status.Revoked));
@@ -241,28 +253,27 @@ contract ImpactLedgerTest is MarketplaceBase {
         ledger.finalize(id);
     }
 
-    function test_FinalizeCreditsPointsAndLeavesRecClaimable() public {
+    function test_FinalizeCreditsPointsAndLeavesThemToConvert() public {
         uint256 id = _attested(5_000);
         vm.warp(block.timestamp + WINDOW + 1);
-        uint256 epoch = block.timestamp / EPOCH;
         vm.expectEmit(address(ledger));
-        emit Finalized(id, manufacturer, 5_000, 5 ether, epoch, 2);
+        emit Finalized(id, manufacturer, 5_000, 2, block.timestamp);
         vm.prank(stranger); // cualquiera puede finalizar
         ledger.finalize(id);
 
         assertEq(uint8(ledger.attestationOf(id).status), uint8(ImpactLedger.Status.Final));
         assertEq(ledger.pointsOf(manufacturer), 5_000);
-        assertEq(ledger.pointsInEpoch(epoch, manufacturer), 5_000);
-        assertEq(ledger.recClaimable(id), 5 ether);
+        assertEq(ledger.pointsUnclaimed(id), 5_000);
         assertEq(_recOf(manufacturer), 0, "finalizar no emite REC");
         assertEq(ledger.pointsOf(seller), 0, "el titular del NFT no recibe los puntos del productor");
         assertEq(ledger.pointsOf(stranger), 0);
 
         vm.expectEmit(address(ledger));
-        emit RecClaimed(id, manufacturer, 5 ether);
+        emit RecClaimed(id, manufacturer, manufacturer, 5_000, 5 ether, 0);
         assertEq(_claim(id), 5 ether);
         assertEq(_recOf(manufacturer), 5 ether);
-        assertEq(ledger.recClaimable(id), 0);
+        assertEq(ledger.pointsUnclaimed(id), 0);
+        assertEq(ledger.pointsOf(manufacturer), 5_000, "convertir no resta puntos");
         assertEq(ledger.windowSpent(), 5 ether);
         assertEq(ledger.windowStart(), block.timestamp);
         assertEq(ledger.windowLength(), EPOCH);
@@ -278,7 +289,7 @@ contract ImpactLedgerTest is MarketplaceBase {
         vm.expectRevert(abi.encodeWithSelector(ImpactLedger.NotPending.selector, id));
         ledger.finalize(id);
         assertEq(ledger.pointsOf(manufacturer), 5_000);
-        assertEq(ledger.recClaimable(id), 5 ether);
+        assertEq(ledger.pointsUnclaimed(id), 5_000);
     }
 
     function test_RevertWhen_PassportRevokedBeforeFinalize() public {
@@ -306,7 +317,7 @@ contract ImpactLedgerTest is MarketplaceBase {
         uint256 opened = vm.getBlockTimestamp();
         assertEq(_claim(ids[0]), 8 ether);
         assertEq(_claim(ids[1]), 2 ether, "solo hasta el presupuesto");
-        assertEq(ledger.recClaimable(ids[1]), 6 ether, "el resto sigue reclamable");
+        assertEq(ledger.pointsUnclaimed(ids[1]), 6_000, "el resto sigue pendiente");
         vm.expectRevert(ImpactLedger.BudgetExhausted.selector);
         _claim(ids[2]);
         assertEq(ledger.windowSpent(), BUDGET);
@@ -321,8 +332,8 @@ contract ImpactLedgerTest is MarketplaceBase {
         assertEq(_claim(ids[1]), 6 ether);
         assertEq(_claim(ids[2]), 4 ether);
         assertEq(ledger.windowStart(), opened + EPOCH);
-        assertEq(ledger.recClaimable(ids[2]), 4 ether);
-        assertEq(ledger.recClaimable(ids[3]), 8 ether);
+        assertEq(ledger.pointsUnclaimed(ids[2]), 4_000);
+        assertEq(ledger.pointsUnclaimed(ids[3]), 8_000);
         assertEq(_recOf(manufacturer), 20 ether);
     }
 
@@ -332,11 +343,11 @@ contract ImpactLedgerTest is MarketplaceBase {
         ledger.finalize(id);
         vm.expectRevert(ImpactLedger.NotProducer.selector);
         vm.prank(stranger);
-        ledger.claimRec(id);
+        ledger.claimRec(id, stranger);
         vm.expectRevert(ImpactLedger.NotProducer.selector);
         vm.prank(seller); // el titular del NFT tampoco
-        ledger.claimRec(id);
-        assertEq(ledger.recClaimable(id), 5 ether);
+        ledger.claimRec(id, seller);
+        assertEq(ledger.pointsUnclaimed(id), 5_000);
     }
 
     function test_FailedMintKeepsRecClaimable() public {
@@ -350,7 +361,7 @@ contract ImpactLedgerTest is MarketplaceBase {
 
         vm.expectRevert(ImpactLedger.RecMintFailed.selector);
         _claim(id);
-        assertEq(ledger.recClaimable(id), 5 ether, "nada se pierde");
+        assertEq(ledger.pointsUnclaimed(id), 5_000, "nada se pierde");
         assertEq(ledger.windowSpent(), 0, "el presupuesto no se consume");
         assertEq(_recOf(manufacturer), 0);
 
@@ -375,23 +386,26 @@ contract ImpactLedgerTest is MarketplaceBase {
         vm.warp(block.timestamp + 3 days + 1);
         off.finalize(id);
         assertEq(off.pointsOf(manufacturer), 5_000);
-        assertEq(off.recClaimable(id), 5 ether, "queda reclamable para cuando se encienda");
+        assertEq(off.pointsUnclaimed(id), 5_000, "queda pendiente para cuando se encienda");
         vm.expectRevert(ImpactLedger.BudgetExhausted.selector);
         vm.prank(manufacturer);
-        off.claimRec(id);
+        off.claimRec(id, manufacturer);
         assertEq(_recOf(manufacturer), 0);
     }
 
-    function test_WindowComesFromAttestationVersionAndRateFromActiveVersion() public {
+    function test_WindowComesFromAttestationVersionAndRateFromClaimTime() public {
         uint256 id = _attested(5_000); // versión 2: ventana de 3 días
         _publish(0, BUDGET, 30 days, EPOCH); // versión 3: ventana de 30 días y tasa 0
         vm.warp(block.timestamp + WINDOW + 1);
         ledger.finalize(id);
-        assertEq(ledger.recClaimable(id), 0, "la tasa usa la version vigente al finalizar");
         assertEq(ledger.pointsOf(manufacturer), 5_000);
+        assertEq(ledger.pointsUnclaimed(id), 5_000);
         assertEq(ledger.attestationOf(id).ruleVersion, 2);
-        vm.expectRevert(abi.encodeWithSelector(ImpactLedger.NothingToClaim.selector, id));
+        vm.expectRevert(ImpactLedger.BudgetExhausted.selector); // tasa 0 al reclamar: no se convierte nada
         _claim(id);
+        _publish(2e15, BUDGET, WINDOW, EPOCH); // versión 4: la tasa vigente al reclamar manda
+        assertEq(_claim(id), 10 ether);
+        assertEq(ledger.pointsUnclaimed(id), 0);
     }
 
     // ------------------------------------------------------------ fuzz
@@ -418,15 +432,14 @@ contract ImpactLedgerTest is MarketplaceBase {
         uint256 minted;
         for (uint256 i; i < 3; ++i) {
             ledger.finalize(ids[i]);
-            uint256 owed = ledger.recClaimable(ids[i]);
-            assertEq(owed, pts[i] * rate);
-            if (owed == 0) continue;
+            assertEq(ledger.pointsUnclaimed(ids[i]), pts[i]);
             vm.prank(manufacturer);
-            try ledger.claimRec(ids[i]) returns (uint256 got) {
+            try ledger.claimRec(ids[i], manufacturer) returns (uint256 conv, uint256 got) {
+                assertEq(got, conv * rate);
                 minted += got;
-                assertEq(ledger.recClaimable(ids[i]), owed - got);
+                assertEq(ledger.pointsUnclaimed(ids[i]), pts[i] - conv);
             } catch {
-                assertEq(ledger.recClaimable(ids[i]), owed);
+                assertEq(ledger.pointsUnclaimed(ids[i]), pts[i]);
             }
             assertLe(ledger.windowSpent(), budget);
         }

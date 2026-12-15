@@ -27,42 +27,57 @@ interface IImpactPassport {
 /// @title ImpactLedger
 /// @notice Libro de puntos de impacto verificados (docs/COMUNIDAD.md §3). Un auditor atesta los puntos de un
 ///         pasaporte certificado; durante una ventana de impugnación un árbitro puede revocarlos; pasada la ventana,
-///         cualquiera la finaliza: los puntos se suman al productor y queda REC reclamable, que el productor retira
-///         (modelo pull) con `claimRec` dentro del presupuesto de la ventana de emisión vigente.
+///         cualquiera la finaliza y los puntos se suman al productor. Después el productor convierte esos puntos en
+///         REC (modelo pull) con `claimRec`, a la tasa y dentro del presupuesto vigentes AL RECLAMAR.
 /// @dev Reglas:
 ///      - Los puntos de impacto son intransferibles: no existe ninguna función para moverlos ni restarlos.
-///      - Los puntos y la ventana de impugnación usan la versión de reglas vigente al atestar (queda guardada).
-///        La tasa de REC por punto usa la versión vigente al finalizar; el presupuesto y la duración de la ventana de
-///        emisión, la vigente al reclamar. Así la gobernanza puede recortar la emisión de inmediato.
-///      - Modelo pull (H1, H5): `finalize` no llama al token. El REC queda en `recClaimable` y sólo el productor lo
-///        reclama, con el gas que él elige; si la emisión está apagada o el presupuesto agotado, nada se pierde: el
-///        saldo sigue reclamable (reclamo parcial permitido). Esto acumula una obligación latente de REC mientras la
-///        emisión esté apagada con tasa > 0; `contador` debe dimensionarla antes de encender el presupuesto.
+///      - Los puntos y la ventana de impugnación usan la versión de reglas vigente al atestar (queda guardada y se
+///        emite en `Finalized`). La tasa de REC por punto, el presupuesto, el tope por productor y la duración de la
+///        ventana de emisión usan la versión vigente al reclamar.
+///      - Sin deuda latente de REC (N5): `finalize` no fija REC; sólo deja `pointsUnclaimed`. Si la gobernanza
+///        recorta o apaga la tasa, los puntos pendientes se convierten a la tasa nueva (o no se convierten mientras
+///        sea 0). Invariante: `pointsUnclaimed[id]` + puntos ya convertidos = puntos acreditados del pasaporte.
+///      - Modelo pull (H1, H5): `finalize` no llama al token. Sólo el productor reclama, eligiendo el destino `to`
+///        (N7) y el gas; si el presupuesto no alcanza, convierte la parte que cabe (redondeo hacia abajo) y el resto
+///        queda pendiente.
 ///      - Ventana de emisión anclada (H2): se abre en el primer reclamo tras cerrar la anterior y dura el
-///        `epochLength` vigente al abrirla (`windowLength`). Cambiar `epochLength` no reabre la ventana en curso, así
-///        que nunca se emite más que `epochRecBudget` (vigente al reclamar) dentro de una misma ventana.
+///        `epochLength` vigente al abrirla (`windowLength`). Nunca se emite más que `epochRecBudget` (vigente al
+///        reclamar) dentro de una ventana, ni más que `epochRecBudget × producerCapBps / 10.000` a un mismo productor
+///        (N6, `spentByProducer`, indexado por `windowStart`, así que se reinicia al abrir ventana).
 ///      - El productor es el fabricante del pasaporte (`manufacturer`), que no cambia aunque el NFT se venda.
+///      - Separación de funciones (N1, H3): nadie puede tener a la vez `ATTESTER_ROLE` y `CHALLENGER_ROLE` al actuar
+///        (el contrato lo comprueba en cada llamada); quien impugnó un pasaporte no puede atestarlo después, aunque
+///        haya perdido el rol de impugnador; atestador ≠ fabricante; impugnador ≠ atestador y ≠ fabricante.
+///        LÍMITE CONOCIDO: si el atestador es además `VERIFIER_ROLE` del pasaporte, puede anular su propia atestación
+///        revocando el pasaporte (y luego `voidAttestation`). Es una cuestión de custodia de roles (agente `wallets`,
+///        docs/WALLETS.md): esas cuentas deben ser distintas; el contrato no ve los roles del pasaporte.
 ///      - Re-atestación (H3): tras una impugnación el pasaporte puede volver a atestarse por un atestador que no haya
 ///        sido impugnado en ese pasaporte, hasta `MAX_CHALLENGES` impugnaciones; una atestación `Final` es definitiva.
-///      - Anulación (H6): si el pasaporte deja de estar certificado, cualquiera puede anular su atestación pendiente
-///        (`voidAttestation`); no cuenta como impugnación. En `CircularProductNFT` un pasaporte revocado es terminal
-///        (no vuelve a `Certified`), así que en la práctica no se vuelve a atestar.
-///      Anti-trampa incluido: atestador ≠ fabricante; impugnador ≠ atestador y ≠ fabricante; una atestación viva por
-///      pasaporte; tope de puntos por masa reciclada verificable; ventana de impugnación; presupuesto de REC por
-///      ventana; límites duros de parámetros en `RuleBook`.
+///      - Apelación (N2): un impugnador no puede censurar para siempre. `DEFAULT_ADMIN_ROLE` (en producción, detrás
+///        del Timelock y de la decisión del comité, como proceso de gobernanza con evidencia pública) puede reiniciar
+///        los cupos de impugnación de un pasaporte `Revoked` (`resetChallenges`) y rehabilitar a un atestador en un
+///        pasaporte (`pardon`). Ambos emiten evento.
+///      - Anulación (H6, N3): cualquiera puede anular una atestación pendiente si el pasaporte dejó de estar
+///        certificado o si el atestador perdió `ATTESTER_ROLE`; no cuenta como impugnación. `finalize` exige que el
+///        atestador conserve el rol: revocárselo a un atestador comprometido neutraliza sus atestaciones pendientes.
+///      - Freno de emergencia (N10): no hay pausa propia. El freno es publicar en `RuleBook` una versión con
+///        presupuesto 0 (con la demora del Timelock en producción) o pausar `ToKleanToken` (bloquea la emisión).
+///        Una pausa propia queda PENDIENTE ANTES DE PRODUCCIÓN.
 ///      PENDIENTE ANTES DE PRODUCCIÓN / ANTES DE USAR LOS PUNTOS PARA VOTO:
-///      - H7: restar puntos (y REC aún reclamable) si el pasaporte se revoca por fraude después de finalizar.
-///      - H8: tope de puntos por productor y época, bond del comercio que se reduce por disputas perdidas o fraude, y
-///        gate de "comercio validado por el comité" (hoy basta la certificación del auditor).
+///      - H7: restar puntos (y puntos aún no convertidos) si el pasaporte se revoca por fraude después de finalizar.
+///      - H8: tope de puntos por productor y época (con una época anclada global, no `block.timestamp / epochLength`,
+///        que colisiona al cambiar la duración; ver N4), bond del comercio que se reduce por disputas perdidas o
+///        fraude, y gate de "comercio validado por el comité" (hoy basta la certificación del auditor).
 ///      Otros pendientes (COMUNIDAD.md §3.5): peso por compradores distintos y antigüedad de cuentas, exclusión de
 ///      cuentas vinculadas, premio al impugnador que acierta, impugnación abierta a cualquiera (hoy sólo
 ///      `CHALLENGER_ROLE`) y decaimiento por temporada.
 contract ImpactLedger is AccessControl, ReentrancyGuard {
     bytes32 public constant ATTESTER_ROLE = keccak256("ATTESTER_ROLE");
     bytes32 public constant CHALLENGER_ROLE = keccak256("CHALLENGER_ROLE");
-    /// @notice Impugnaciones exitosas tras las cuales un pasaporte ya no puede volver a atestarse.
+    /// @notice Impugnaciones exitosas tras las cuales un pasaporte ya no puede volver a atestarse (salvo apelación).
     uint8 public constant MAX_CHALLENGES = 3;
     uint8 internal constant CERTIFIED = 1;
+    uint256 internal constant BPS = 10_000;
 
     enum Status {
         None,
@@ -71,7 +86,7 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
         Final
     }
 
-    /// @dev `attempt`: número de la atestación del pasaporte (1, 2, ...), también en `Attested`.
+    /// @dev `attempt`: número de la atestación del pasaporte (1, 2, ...), también en los eventos.
     ///      `challenges`: impugnaciones exitosas del pasaporte (las anulaciones de `voidAttestation` no cuentan).
     struct Attestation {
         address producer;
@@ -90,14 +105,17 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
     uint256 internal immutable REC_ID;
 
     mapping(uint256 passportId => Attestation) private _attestations;
-    /// @notice Atestadores cuya atestación de ese pasaporte fue impugnada: no pueden volver a atestarlo.
+    /// @notice Atestadores cuya atestación de ese pasaporte fue impugnada: no pueden volver a atestarlo (salvo
+    ///         `pardon`).
     mapping(uint256 passportId => mapping(address attester => bool)) public challengedAttester;
+    /// @notice Cuentas que impugnaron ese pasaporte: no pueden atestarlo después (N1).
+    mapping(uint256 passportId => mapping(address challenger => bool)) public challengedBy;
     /// @notice Puntos de impacto finalizados por cuenta (sólo suben, con `finalize`).
     mapping(address account => uint256) public pointsOf;
-    /// @notice Puntos finalizados por época y cuenta (época = `block.timestamp / epochLength` vigente al finalizar).
-    mapping(uint256 epoch => mapping(address account => uint256)) public pointsInEpoch;
-    /// @notice REC (wei) que el productor del pasaporte aún puede reclamar con `claimRec`.
-    mapping(uint256 passportId => uint256) public recClaimable;
+    /// @notice Puntos finalizados del pasaporte aún no convertidos en REC.
+    mapping(uint256 passportId => uint256) public pointsUnclaimed;
+    /// @notice REC (wei) emitidos a cada productor en la ventana que empezó en `windowStart`.
+    mapping(uint256 windowStart => mapping(address producer => uint256)) public spentByProducer;
 
     /// @notice Inicio, duración y REC emitidos de la ventana de emisión en curso (ver la nota de la cabecera).
     uint64 public windowStart;
@@ -115,18 +133,33 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
         string uri
     );
     event Challenged(
-        uint256 indexed passportId, address indexed challenger, bytes32 evidenceHash, string uri
+        uint256 indexed passportId,
+        address indexed challenger,
+        address indexed attester,
+        uint256 attempt,
+        bytes32 evidenceHash,
+        string uri
     );
-    event Voided(uint256 indexed passportId, address indexed caller);
+    event Voided(
+        uint256 indexed passportId, address indexed caller, address indexed attester, uint256 attempt
+    );
     event Finalized(
         uint256 indexed passportId,
         address indexed producer,
         uint256 points,
-        uint256 recClaimable,
-        uint256 epoch,
-        uint256 ruleVersion
+        uint256 ruleVersion,
+        uint256 timestamp
     );
-    event RecClaimed(uint256 indexed passportId, address indexed producer, uint256 amount);
+    event RecClaimed(
+        uint256 indexed passportId,
+        address indexed producer,
+        address indexed to,
+        uint256 pointsConverted,
+        uint256 recMinted,
+        uint256 pointsRemaining
+    );
+    event ChallengesReset(uint256 indexed passportId, address indexed admin);
+    event Pardoned(uint256 indexed passportId, address indexed attester, address indexed admin);
 
     error ZeroAddress();
     error NotCertified(uint256 passportId);
@@ -136,6 +169,12 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
     error ChallengedAttester();
     error TooManyChallenges(uint256 passportId);
     error ConflictedChallenger();
+    error AttesterIsChallenger();
+    error ChallengerIsAttester();
+    error FormerChallenger();
+    error AttesterRevoked(uint256 passportId);
+    error NotRevoked(uint256 passportId);
+    error NotChallenged();
     error ZeroPoints();
     error PointsAboveCap(uint256 points, uint256 cap);
     error NotPending(uint256 passportId);
@@ -161,11 +200,13 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
     /// @notice Atesta los puntos de impacto de un pasaporte certificado (los calcula el auditor fuera de la cadena
     ///         con la fórmula del documento de la versión vigente; la evidencia va en `evidenceHash`/`uri`).
     /// @dev Se puede volver a atestar un pasaporte cuya atestación quedó `Revoked`, salvo por un atestador ya
-    ///      impugnado en él y mientras no acumule `MAX_CHALLENGES` impugnaciones.
+    ///      impugnado en él, por quien lo impugnó, o si acumula `MAX_CHALLENGES` impugnaciones.
     function attest(uint256 passportId, uint256 points, bytes32 evidenceHash, string calldata uri)
         external
         onlyRole(ATTESTER_ROLE)
     {
+        if (hasRole(CHALLENGER_ROLE, msg.sender)) revert AttesterIsChallenger();
+        if (challengedBy[passportId][msg.sender]) revert FormerChallenger();
         IImpactPassport.Product memory p = passports.getProduct(passportId);
         if (p.status != CERTIFIED) revert NotCertified(passportId);
         if (p.manufacturer == msg.sender) revert SelfAttestation();
@@ -194,83 +235,123 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
     }
 
     /// @notice Revoca una atestación pendiente dentro de su ventana de impugnación (incluye el último segundo).
-    /// @dev Ni el atestador ni el productor pueden impugnar (H3): el atestador podría "lavar" su error y el productor
-    ///      reabrir el pasaporte a voluntad.
+    /// @dev Ni el atestador ni el productor ni una cuenta con `ATTESTER_ROLE` pueden impugnar (H3, N1): el atestador
+    ///      podría "lavar" su error, el productor reabrir el pasaporte a voluntad y un atestador-impugnador
+    ///      sustituir una atestación ajena por la suya.
     function challenge(uint256 passportId, bytes32 evidenceHash, string calldata uri)
         external
         onlyRole(CHALLENGER_ROLE)
     {
+        if (hasRole(ATTESTER_ROLE, msg.sender)) revert ChallengerIsAttester();
         Attestation storage a = _pending(passportId);
-        if (msg.sender == a.attester || msg.sender == a.producer) revert ConflictedChallenger();
+        address attester = a.attester;
+        if (msg.sender == attester || msg.sender == a.producer) revert ConflictedChallenger();
         if (block.timestamp > _windowEnd(a)) revert ChallengeWindowClosed(passportId);
         a.status = Status.Revoked;
         ++a.challenges;
-        challengedAttester[passportId][a.attester] = true;
-        emit Challenged(passportId, msg.sender, evidenceHash, uri);
+        challengedAttester[passportId][attester] = true;
+        challengedBy[passportId][msg.sender] = true;
+        emit Challenged(passportId, msg.sender, attester, a.attempt, evidenceHash, uri);
     }
 
-    /// @notice Anula una atestación pendiente cuyo pasaporte ya no está certificado (H6). Cualquiera puede llamarla.
-    /// @dev Pasa a `Revoked` sin contar como impugnación ni marcar al atestador.
+    /// @notice Anula una atestación pendiente si el pasaporte ya no está certificado (H6) o si su atestador perdió
+    ///         `ATTESTER_ROLE` (N3). Cualquiera puede llamarla.
+    /// @dev Pasa a `Revoked` sin contar como impugnación ni marcar al atestador. `StillCertified` = el pasaporte
+    ///      sigue certificado y el atestador conserva el rol: no hay motivo para anular.
     function voidAttestation(uint256 passportId) external {
         Attestation storage a = _pending(passportId);
-        if (passports.statusOf(passportId) == CERTIFIED) revert StillCertified(passportId);
+        address attester = a.attester;
+        if (passports.statusOf(passportId) == CERTIFIED && hasRole(ATTESTER_ROLE, attester)) {
+            revert StillCertified(passportId);
+        }
         a.status = Status.Revoked;
-        emit Voided(passportId, msg.sender);
+        emit Voided(passportId, msg.sender, attester, a.attempt);
     }
 
     /// @notice Finaliza una atestación pendiente cuya ventana ya cerró. Cualquiera puede llamarla.
-    /// @dev Acredita los puntos y deja el REC reclamable con la tasa vigente; no llama al token, así quien finaliza
-    ///      no puede hacer fallar la emisión del productor (H5). Exige que el pasaporte siga certificado (si no, ver
-    ///      `voidAttestation`).
+    /// @dev Sólo acredita puntos y los deja pendientes de convertir en REC; no llama al token (H5). Exige que el
+    ///      pasaporte siga certificado y que el atestador conserve `ATTESTER_ROLE` (si no, ver `voidAttestation`).
+    ///      `Finalized` lleva la versión de reglas con que se atestó y el timestamp del bloque: el backend deriva
+    ///      las épocas de él (N4).
     function finalize(uint256 passportId) external {
         Attestation storage a = _pending(passportId);
         if (block.timestamp <= _windowEnd(a)) revert ChallengeWindowOpen(passportId);
         if (passports.statusOf(passportId) != CERTIFIED) revert NotCertified(passportId);
+        if (!hasRole(ATTESTER_ROLE, a.attester)) revert AttesterRevoked(passportId);
 
         address producer = a.producer;
         uint256 points = a.points;
         a.status = Status.Final;
-
-        uint256 version = rules.activeVersion();
-        RuleBook.Params memory p = rules.paramsOf(version);
-        uint256 epoch = block.timestamp / p.epochLength;
         pointsOf[producer] += points;
-        pointsInEpoch[epoch][producer] += points;
-        // `recPerPointE18` ya está en unidades mínimas de REC (18 decimales) por punto entero.
-        uint256 rec = Math.saturatingMul(points, p.recPerPointE18);
-        recClaimable[passportId] = rec;
-        emit Finalized(passportId, producer, points, rec, epoch, version);
+        pointsUnclaimed[passportId] = points;
+        emit Finalized(passportId, producer, points, a.ruleVersion, block.timestamp);
     }
 
-    /// @notice El productor reclama el REC de un pasaporte finalizado, hasta el presupuesto disponible de la ventana
-    ///         de emisión vigente. Lo no emitido sigue reclamable.
-    /// @dev El presupuesto se reserva antes de llamar al token: una reentrada desde el receptor ERC-1155 no podría
-    ///      superarlo (además de `nonReentrant`). Si el token falla, la transacción revierte entera: la reserva y el
-    ///      saldo reclamable vuelven a su estado anterior.
-    function claimRec(uint256 passportId) external nonReentrant returns (uint256 amount) {
+    /// @notice El productor convierte en REC los puntos pendientes de un pasaporte finalizado, con la tasa vigente
+    ///         y hasta lo que permitan el presupuesto de la ventana y su tope por productor. Lo no convertido queda
+    ///         pendiente. El REC se emite a `to` (lo elige el productor, p. ej. si su cuenta es un contrato sin
+    ///         receptor ERC-1155).
+    /// @dev Revierte `BudgetExhausted` si no cabe ni un punto (presupuesto o tope agotados, o tasa 0). La reserva se
+    ///      escribe antes de llamar al token: una reentrada no podría superarla (además de `nonReentrant`). Si el
+    ///      token falla, la transacción revierte entera.
+    /// @return points Puntos convertidos.
+    /// @return rec REC emitidos (wei) = `points × recPerPointE18`.
+    function claimRec(uint256 passportId, address to)
+        external
+        nonReentrant
+        returns (uint256 points, uint256 rec)
+    {
         if (msg.sender != _attestations[passportId].producer) revert NotProducer();
-        uint256 owed = recClaimable[passportId];
-        if (owed == 0) revert NothingToClaim(passportId);
+        if (to == address(0)) revert ZeroAddress();
+        uint256 pending = pointsUnclaimed[passportId];
+        if (pending == 0) revert NothingToClaim(passportId);
 
         RuleBook.Params memory p = rules.paramsOf(rules.activeVersion());
         uint256 spent = windowSpent;
-        if (block.timestamp >= uint256(windowStart) + windowLength) {
+        uint256 start = windowStart;
+        if (block.timestamp >= start + windowLength) {
+            start = block.timestamp;
             windowStart = uint64(block.timestamp);
             windowLength = p.epochLength;
             spent = 0;
         }
-        if (spent >= p.epochRecBudget) revert BudgetExhausted();
-        amount = Math.min(owed, p.epochRecBudget - spent);
+        uint256 budget = p.epochRecBudget;
+        uint256 mine = spentByProducer[start][msg.sender];
+        // Las restas saturan: si la gobernanza bajó el presupuesto o el tope a mitad de ventana, no queda nada.
+        (, uint256 room) = Math.trySub(budget, spent);
+        (, uint256 myRoom) = Math.trySub(budget * p.producerCapBps / BPS, mine);
+        uint256 rate = p.recPerPointE18;
+        if (rate != 0) points = Math.min(pending, Math.min(room, myRoom) / rate);
+        if (points == 0) revert BudgetExhausted();
+        rec = points * rate;
 
-        // Seguro: `spent + amount <= epochRecBudget`, que es uint128.
+        // Seguro: `spent + rec <= epochRecBudget`, que es uint128.
         // forge-lint: disable-next-line(unsafe-typecast)
-        windowSpent = uint128(spent + amount);
-        recClaimable[passportId] = owed - amount;
-        try token.mint(msg.sender, REC_ID, amount) {
-            emit RecClaimed(passportId, msg.sender, amount);
+        windowSpent = uint128(spent + rec);
+        spentByProducer[start][msg.sender] = mine + rec;
+        pointsUnclaimed[passportId] = pending - points;
+        try token.mint(to, REC_ID, rec) {
+            emit RecClaimed(passportId, msg.sender, to, points, rec, pending - points);
         } catch {
             revert RecMintFailed();
         }
+    }
+
+    /// @notice Apelación (N2): reinicia los cupos de impugnación de un pasaporte cuya atestación quedó `Revoked`.
+    /// @dev Sólo `DEFAULT_ADMIN_ROLE` (Timelock/comité en producción). No rehabilita a atestadores impugnados
+    ///      (ver `pardon`).
+    function resetChallenges(uint256 passportId) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        Attestation storage a = _attestations[passportId];
+        if (a.status != Status.Revoked) revert NotRevoked(passportId);
+        a.challenges = 0;
+        emit ChallengesReset(passportId, msg.sender);
+    }
+
+    /// @notice Apelación (N2): permite que un atestador impugnado vuelva a atestar ese pasaporte.
+    function pardon(uint256 passportId, address attester) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (!challengedAttester[passportId][attester]) revert NotChallenged();
+        challengedAttester[passportId][attester] = false;
+        emit Pardoned(passportId, attester, msg.sender);
     }
 
     /// @notice Atestación de un pasaporte (`status == None` si no tiene).

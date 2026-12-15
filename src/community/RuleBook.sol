@@ -36,6 +36,12 @@ contract RuleBook is AccessControl {
     uint64 public constant MAX_CHALLENGE_WINDOW = 30 days;
     uint128 public constant MAX_EPOCH_REC_BUDGET = 1_000_000 ether;
     uint128 public constant MAX_REC_PER_POINT = 1 ether;
+    /// @notice Tope duro de `maxPointsPerKg` (N8 de la re-auditoría): 100.000 puntos on-chain por kg reciclado, 50
+    ///         veces el tope de la versión 1 (2.000). Criterio: deja margen para cambiar de escala o premiar materiales
+    ///         difíciles sin permitir que una versión multiplique los puntos sin límite (los puntos servirán para
+    ///         reputación y, a futuro, voto). Con `recycledGrams` en uint96 acota los puntos de un pasaporte a < 2^103,
+    ///         y `puntos × MAX_REC_PER_POINT` no desborda uint256.
+    uint64 public constant MAX_POINTS_PER_KG = 100_000;
 
     /// @notice Parámetros numéricos de una versión de reglas.
     /// @dev Unidades:
@@ -43,18 +49,21 @@ contract RuleBook is AccessControl {
     ///        (10.000 = 1,0). Tope 10.000.
     ///      - `reuseBonusBps`, `energyRenewableBonusBps`, `circularityBonusBps`: bonos en bps (tope 10.000 = +100 %).
     ///      - `energyEmissionPenaltyBpsPerKg`: castigo en bps por cada kg de CO2e de energía por kg de producto.
-    ///      - `maxPointsPerKg`: tope duro de puntos por kg de material RECICLADO del producto (lo aplica
-    ///        `ImpactLedger` con `recycledGrams`, que sale de lotes consumidos on-chain).
+    ///      - `maxPointsPerKg`: tope de puntos por kg de material RECICLADO del producto (lo aplica
+    ///        `ImpactLedger` con `recycledGrams`, que sale de lotes consumidos on-chain). Rango
+    ///        [1, `MAX_POINTS_PER_KG`].
     ///        Los puntos son enteros; la escala la define el documento de la versión (la 1 usa milipuntos:
     ///        1 punto del documento = 1.000 puntos on-chain).
     ///      - `recPerPointE18`: REC emitidos por punto entero, en unidades mínimas (18 decimales): el monto es
     ///        `puntos × recPerPointE18` wei de REC (1e15 = 0,001 REC por punto). Puede ser 0 (sin emisión).
-    ///        Tope `MAX_REC_PER_POINT`.
+    ///        Tope `MAX_REC_PER_POINT`. `ImpactLedger` aplica la tasa vigente AL RECLAMAR (no al finalizar).
     ///      - `epochLength`: duración de la época de emisión, en segundos [`MIN_EPOCH_LENGTH`, `MAX_EPOCH_LENGTH`].
     ///      - `epochRecBudget`: REC máximos (wei) que `ImpactLedger` puede emitir por ventana de emisión. 0 = emisión
     ///        apagada. Tope `MAX_EPOCH_REC_BUDGET`.
     ///      - `challengeWindow`: segundos durante los que una atestación puede impugnarse
     ///        [`MIN_CHALLENGE_WINDOW`, `MAX_CHALLENGE_WINDOW`].
+    ///      - `producerCapBps`: porción máxima del presupuesto de una ventana de emisión que puede cobrar un mismo
+    ///        productor, en bps [1, 10.000] (N6: evita que quien reclama primero agote la ventana).
     struct Params {
         uint16[16] materialWeightBps;
         uint16 reuseBonusBps;
@@ -66,6 +75,7 @@ contract RuleBook is AccessControl {
         uint64 challengeWindow;
         uint128 recPerPointE18;
         uint128 epochRecBudget;
+        uint16 producerCapBps;
     }
 
     struct Version {
@@ -142,7 +152,7 @@ contract RuleBook is AccessControl {
 
     /// @dev `InvalidParam(i)`: 0-15 peso de material i; 16 reuso; 17 energía renovable; 18 castigo por emisiones;
     ///      19 circularidad; 20 `maxPointsPerKg`; 21 `epochLength`; 22 `challengeWindow`; 23 `recPerPointE18`;
-    ///      24 `epochRecBudget`.
+    ///      24 `epochRecBudget`; 25 `producerCapBps`.
     function _validate(Params memory p) internal pure {
         for (uint256 i; i < MATERIAL_TYPES; ++i) {
             if (p.materialWeightBps[i] > BPS) revert InvalidParam(i);
@@ -151,13 +161,14 @@ contract RuleBook is AccessControl {
         if (p.energyRenewableBonusBps > BPS) revert InvalidParam(17);
         if (p.energyEmissionPenaltyBpsPerKg > BPS) revert InvalidParam(18);
         if (p.circularityBonusBps > BPS) revert InvalidParam(19);
-        if (p.maxPointsPerKg == 0) revert InvalidParam(20);
+        if (p.maxPointsPerKg == 0 || p.maxPointsPerKg > MAX_POINTS_PER_KG) revert InvalidParam(20);
         if (p.epochLength < MIN_EPOCH_LENGTH || p.epochLength > MAX_EPOCH_LENGTH) revert InvalidParam(21);
         if (p.challengeWindow < MIN_CHALLENGE_WINDOW || p.challengeWindow > MAX_CHALLENGE_WINDOW) {
             revert InvalidParam(22);
         }
         if (p.recPerPointE18 > MAX_REC_PER_POINT) revert InvalidParam(23);
         if (p.epochRecBudget > MAX_EPOCH_REC_BUDGET) revert InvalidParam(24);
+        if (p.producerCapBps == 0 || p.producerCapBps > BPS) revert InvalidParam(25);
     }
 
     function _version(uint256 version) internal view returns (Version storage) {
@@ -175,6 +186,8 @@ contract RuleBook is AccessControl {
     ///      - Época de 7 días e impugnación de 3 días (operativos, no científicos; dentro de los límites duros).
     ///      - Presupuesto de REC por época = 0: la emisión queda APAGADA hasta que `contador` proponga el presupuesto
     ///        y el usuario lo apruebe (COMUNIDAD.md §10, #7); se activa publicando otra versión.
+    ///      - Tope por productor de 25 % del presupuesto de cada ventana: al menos cuatro productores pueden cobrar
+    ///        en una ventana aunque uno tenga saldo de sobra (operativo, sin fuente).
     function _exampleParams() internal pure returns (Params memory p) {
         for (uint256 i; i < MATERIAL_TYPES; ++i) {
             // forge-lint: disable-next-line(unsafe-typecast)
@@ -189,5 +202,6 @@ contract RuleBook is AccessControl {
         p.challengeWindow = 3 days;
         p.recPerPointE18 = 1e15;
         p.epochRecBudget = 0;
+        p.producerCapBps = 2_500;
     }
 }
