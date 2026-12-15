@@ -43,7 +43,14 @@ interface IImpactPassport {
 ///      - Ventana de emisión anclada (H2): se abre en el primer reclamo tras cerrar la anterior y dura el
 ///        `epochLength` vigente al abrirla (`windowLength`). Nunca se emite más que `epochRecBudget` (vigente al
 ///        reclamar) dentro de una ventana, ni más que `epochRecBudget × producerCapBps / 10.000` a un mismo productor
-///        (N6, `spentByProducer`, indexado por `windowStart`, así que se reinicia al abrir ventana).
+///        (N6, `spentByProducer`, indexado por `windowStart`, así que se reinicia al abrir ventana). Al abrirla se
+///        emite `WindowOpened(start, length)` (A7).
+///        En una ventana ya abierta (A6) rigen el presupuesto y el tope por productor VIGENTES al reclamar, pero con
+///        la duración con que se abrió: si la gobernanza sube el tope a mitad de ventana, un productor puede cobrar
+///        la diferencia antes de que cierre; si lo baja, la resta satura y no queda margen.
+///        Frontera de ventana (A5): la ventana es fija, no deslizante, así que un productor puede cobrar su tope al
+///        final de una ventana y otra vez al comienzo de la siguiente (hasta 2× el tope en segundos). Es aceptado:
+///        el presupuesto por ventana sigue acotando el total.
 ///      - El productor es el fabricante del pasaporte (`manufacturer`), que no cambia aunque el NFT se venda.
 ///      - Separación de funciones (N1, H3): nadie puede tener a la vez `ATTESTER_ROLE` y `CHALLENGER_ROLE` al actuar
 ///        (el contrato lo comprueba en cada llamada); quien impugnó un pasaporte no puede atestarlo después, aunque
@@ -86,7 +93,9 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
         Final
     }
 
-    /// @dev `attempt`: número de la atestación del pasaporte (1, 2, ...), también en los eventos.
+    /// @dev `attempt`: número de la atestación del pasaporte (1, 2, ...), también en los eventos. Es uint16 (A2): con
+    ///      uint8 los ciclos atestar/anular o la apelación podían llevarlo a 256 y bloquear el pasaporte para
+    ///      siempre (desborde aritmético en `attest`). Cabe en el slot de `attester`/`status`/`challenges` (24 B).
     ///      `challenges`: impugnaciones exitosas del pasaporte (las anulaciones de `voidAttestation` no cuentan).
     struct Attestation {
         address producer;
@@ -94,7 +103,7 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
         uint32 ruleVersion;
         address attester;
         Status status;
-        uint8 attempt;
+        uint16 attempt;
         uint8 challenges;
         uint256 points;
     }
@@ -158,6 +167,8 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
         uint256 recMinted,
         uint256 pointsRemaining
     );
+    /// @notice Se abrió una ventana de emisión de REC (A7): empieza en `start` y dura `length` segundos.
+    event WindowOpened(uint64 start, uint64 length);
     event ChallengesReset(uint256 indexed passportId, address indexed admin);
     event Pardoned(uint256 indexed passportId, address indexed attester, address indexed admin);
 
@@ -229,7 +240,7 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
         a.ruleVersion = uint32(version);
         a.attester = msg.sender;
         a.status = Status.Pending;
-        uint8 attempt = ++a.attempt;
+        uint16 attempt = ++a.attempt;
         a.points = points;
         emit Attested(passportId, p.manufacturer, msg.sender, points, version, attempt, evidenceHash, uri);
     }
@@ -291,6 +302,8 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
     ///         y hasta lo que permitan el presupuesto de la ventana y su tope por productor. Lo no convertido queda
     ///         pendiente. El REC se emite a `to` (lo elige el productor, p. ej. si su cuenta es un contrato sin
     ///         receptor ERC-1155).
+    ///         Si la ventana anterior cerró, abre una nueva con el `epochLength` vigente y emite `WindowOpened`;
+    ///         dentro de una ventana abierta rigen el presupuesto y el tope por productor vigentes (A6).
     /// @dev Revierte `BudgetExhausted` si no cabe ni un punto (presupuesto o tope agotados, o tasa 0). La reserva se
     ///      escribe antes de llamar al token: una reentrada no podría superarla (además de `nonReentrant`). Si el
     ///      token falla, la transacción revierte entera.
@@ -314,6 +327,7 @@ contract ImpactLedger is AccessControl, ReentrancyGuard {
             windowStart = uint64(block.timestamp);
             windowLength = p.epochLength;
             spent = 0;
+            emit WindowOpened(uint64(block.timestamp), p.epochLength);
         }
         uint256 budget = p.epochRecBudget;
         uint256 mine = spentByProducer[start][msg.sender];
