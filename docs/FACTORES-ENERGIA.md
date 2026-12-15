@@ -147,3 +147,6 @@ Consecuencia: `Renewable` = 40 queda dentro del rango de FV/geotermia/hidráulic
 
 **Sin confirmar:** serie SEN 2021–2026 y valor vigente; factores de diésel, gasolina y leña de HuellaChile (no localizados en la página principal).
 **Acción humana:** abrir `https://energiaabierta.cl/visualizaciones/factor-de-emision-sic-sing/` y la Res. Ex. 61/2026 y anotar el valor vigente y su alcance (¿operacional?, ¿residual?).
+
+### Dato aportado por el admin (2026-12-15)
+SEN, **agosto 2026: 0,13 tCO2e/MWh = 130 gCO2e/kWh** (Energía Abierta, metodología Res. Ex. 61/2026). Es un valor **mensual**, no un promedio anual; la serie 2021–2024 (390,7 → 202,1) fue calculada con la metodología anterior. Pendiente: confirmar el promedio anual 2025–2026 y si el factor es operacional o residual.
