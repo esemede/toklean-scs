@@ -150,3 +150,13 @@ Consecuencia: `Renewable` = 40 queda dentro del rango de FV/geotermia/hidráulic
 
 ### Dato aportado por el admin (2026-12-15)
 SEN, **agosto 2026: 0,13 tCO2e/MWh = 130 gCO2e/kWh** (Energía Abierta, metodología Res. Ex. 61/2026). Es un valor **mensual**, no un promedio anual; la serie 2021–2024 (390,7 → 202,1) fue calculada con la metodología anterior. Pendiente: confirmar el promedio anual 2025–2026 y si el factor es operacional o residual.
+
+### Serie mensual SEN ene-2025 → ago-2026 (lectura de captura del tablero oficial, aportada por el admin)
+Valores leídos de un gráfico (tCO2eq/MWh, precisión ±0,005; **no** son datos descargados, confirmar con la API de la CNE):
+2025: ene 0,171 · feb 0,224 · mar 0,270 · abr 0,276 · may 0,276 · jun 0,298 · jul 0,321 · ago 0,262 · sep 0,239 · oct 0,200 · nov 0,212 · dic 0,213
+2026: ene 0,200 · feb 0,220 · mar 0,280 · abr 0,273 · may 0,284 · jun 0,328 · jul 0,256 · ago 0,134
+
+- Promedio últimos 12 meses (sep-2025 → ago-2026): **≈ 0,237 tCO2eq/MWh ≈ 237 g/kWh**.
+- Promedio de los 20 meses: ≈ 0,247 (coincide con el marcador del gráfico). Promedio 2025: ≈ 0,247.
+- Agosto 2026 (0,134) es el mínimo de la serie y un valor atípico; no representa el año. Estacionalidad: máximos en invierno (jun-jul).
+- **Propuesta para `Grid`: 240 g/kWh**, rotulado "estimación, promedio SEN 12 meses a ago-2026, metodología Res. Ex. 61/2026", con revisión anual. El 200 propuesto antes (SEN 2024, metodología anterior) subestimaba el valor actual.
