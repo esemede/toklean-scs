@@ -21,20 +21,40 @@ contract RuleBook is AccessControl {
     uint256 public constant MATERIAL_TYPES = 16;
     uint256 internal constant BPS = 10_000;
 
+    /// @notice Límites duros de los parámetros de emisión y de plazos (H9 de la auditoría). Acotan el daño de un error
+    ///         o de una gobernanza capturada; los valores reales los propone `contador` dentro de estos márgenes.
+    /// @dev - Época ≥ 1 día: una época corta multiplica la emisión por unidad de tiempo.
+    ///      - Época ≤ 90 días: la ventana de emisión de `ImpactLedger` no se reabre al cambiar la duración, así que
+    ///        una época enorme publicada por error congelaría la emisión; 90 días acota ese daño.
+    ///      - Impugnación entre 1 y 30 días: menos de 1 día no deja reaccionar a un impugnador; más de 30 retrasa sin
+    ///        motivo los puntos legítimos.
+    ///      - Presupuesto ≤ 1.000.000 REC por época y tasa ≤ 1 REC por punto on-chain (1.000 veces la tasa de ejemplo
+    ///        de la versión 1): techos absolutos, no recomendaciones.
+    uint64 public constant MIN_EPOCH_LENGTH = 1 days;
+    uint64 public constant MAX_EPOCH_LENGTH = 90 days;
+    uint64 public constant MIN_CHALLENGE_WINDOW = 1 days;
+    uint64 public constant MAX_CHALLENGE_WINDOW = 30 days;
+    uint128 public constant MAX_EPOCH_REC_BUDGET = 1_000_000 ether;
+    uint128 public constant MAX_REC_PER_POINT = 1 ether;
+
     /// @notice Parámetros numéricos de una versión de reglas.
     /// @dev Unidades:
     ///      - `materialWeightBps[i]`: peso del material `MaterialType(i)` respecto del material de referencia
     ///        (10.000 = 1,0). Tope 10.000.
     ///      - `reuseBonusBps`, `energyRenewableBonusBps`, `circularityBonusBps`: bonos en bps (tope 10.000 = +100 %).
     ///      - `energyEmissionPenaltyBpsPerKg`: castigo en bps por cada kg de CO2e de energía por kg de producto.
-    ///      - `maxPointsPerKg`: tope duro de puntos por kg de masa del producto (lo aplica `ImpactLedger`).
+    ///      - `maxPointsPerKg`: tope duro de puntos por kg de material RECICLADO del producto (lo aplica
+    ///        `ImpactLedger` con `recycledGrams`, que sale de lotes consumidos on-chain).
     ///        Los puntos son enteros; la escala la define el documento de la versión (la 1 usa milipuntos:
     ///        1 punto del documento = 1.000 puntos on-chain).
     ///      - `recPerPointE18`: REC emitidos por punto entero, en unidades mínimas (18 decimales): el monto es
     ///        `puntos × recPerPointE18` wei de REC (1e15 = 0,001 REC por punto). Puede ser 0 (sin emisión).
-    ///      - `epochLength`: duración de la época de emisión, en segundos.
-    ///      - `epochRecBudget`: REC máximos (wei) que `ImpactLedger` puede emitir por época. 0 = emisión apagada.
-    ///      - `challengeWindow`: segundos durante los que una atestación puede impugnarse.
+    ///        Tope `MAX_REC_PER_POINT`.
+    ///      - `epochLength`: duración de la época de emisión, en segundos [`MIN_EPOCH_LENGTH`, `MAX_EPOCH_LENGTH`].
+    ///      - `epochRecBudget`: REC máximos (wei) que `ImpactLedger` puede emitir por ventana de emisión. 0 = emisión
+    ///        apagada. Tope `MAX_EPOCH_REC_BUDGET`.
+    ///      - `challengeWindow`: segundos durante los que una atestación puede impugnarse
+    ///        [`MIN_CHALLENGE_WINDOW`, `MAX_CHALLENGE_WINDOW`].
     struct Params {
         uint16[16] materialWeightBps;
         uint16 reuseBonusBps;
@@ -62,11 +82,13 @@ contract RuleBook is AccessControl {
     error InvalidParam(uint256 index);
     error EmptyDocHash();
     error UnknownVersion(uint256 version);
+    error ZeroAddress();
 
     /// @param admin Cuenta (multisig o Timelock en producción) con `DEFAULT_ADMIN_ROLE` y `GOVERNOR_ROLE`.
     /// @param docHash Hash del documento de la versión 1 (base Ley REP) en IPFS.
     /// @param uri URI del documento de la versión 1 (sólo se emite en el evento).
     constructor(address admin, bytes32 docHash, string memory uri) {
+        if (admin == address(0)) revert ZeroAddress();
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(GOVERNOR_ROLE, admin);
         _publish(docHash, uri, _exampleParams());
@@ -119,7 +141,8 @@ contract RuleBook is AccessControl {
     }
 
     /// @dev `InvalidParam(i)`: 0-15 peso de material i; 16 reuso; 17 energía renovable; 18 castigo por emisiones;
-    ///      19 circularidad; 20 `maxPointsPerKg`; 21 `epochLength`; 22 `challengeWindow`.
+    ///      19 circularidad; 20 `maxPointsPerKg`; 21 `epochLength`; 22 `challengeWindow`; 23 `recPerPointE18`;
+    ///      24 `epochRecBudget`.
     function _validate(Params memory p) internal pure {
         for (uint256 i; i < MATERIAL_TYPES; ++i) {
             if (p.materialWeightBps[i] > BPS) revert InvalidParam(i);
@@ -129,8 +152,12 @@ contract RuleBook is AccessControl {
         if (p.energyEmissionPenaltyBpsPerKg > BPS) revert InvalidParam(18);
         if (p.circularityBonusBps > BPS) revert InvalidParam(19);
         if (p.maxPointsPerKg == 0) revert InvalidParam(20);
-        if (p.epochLength == 0) revert InvalidParam(21);
-        if (p.challengeWindow == 0) revert InvalidParam(22);
+        if (p.epochLength < MIN_EPOCH_LENGTH || p.epochLength > MAX_EPOCH_LENGTH) revert InvalidParam(21);
+        if (p.challengeWindow < MIN_CHALLENGE_WINDOW || p.challengeWindow > MAX_CHALLENGE_WINDOW) {
+            revert InvalidParam(22);
+        }
+        if (p.recPerPointE18 > MAX_REC_PER_POINT) revert InvalidParam(23);
+        if (p.epochRecBudget > MAX_EPOCH_REC_BUDGET) revert InvalidParam(24);
     }
 
     function _version(uint256 version) internal view returns (Version storage) {
@@ -143,8 +170,9 @@ contract RuleBook is AccessControl {
     ///        factores con fuentes públicas (openLCA/Brightway, EPA WARM) y revisión técnica (COMUNIDAD.md §10, #8).
     ///      - Bonos y castigo tomados del ejemplo ilustrativo "EcoMaceta" (COMUNIDAD.md §3.3): reuso +20 %,
     ///        energía 100 % renovable +10 %, circularidad +15 %; castigo de 1 % por kg CO2e/kg (sin fuente).
-    ///      - 2.000 milipuntos (2 puntos) por kg como tope; 1 REC por punto (0,001 REC por milipunto).
-    ///      - Época de 7 días e impugnación de 3 días (operativos, no científicos).
+    ///      - 2.000 milipuntos (2 puntos) por kg de material reciclado como tope; 1 REC por punto (0,001 REC por
+    ///        milipunto).
+    ///      - Época de 7 días e impugnación de 3 días (operativos, no científicos; dentro de los límites duros).
     ///      - Presupuesto de REC por época = 0: la emisión queda APAGADA hasta que `contador` proponga el presupuesto
     ///        y el usuario lo apruebe (COMUNIDAD.md §10, #7); se activa publicando otra versión.
     function _exampleParams() internal pure returns (Params memory p) {

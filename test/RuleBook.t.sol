@@ -97,7 +97,7 @@ contract RuleBookTest is Test {
     }
 
     function test_RevertWhen_InvalidParams() public {
-        for (uint256 i; i < 23; ++i) {
+        for (uint256 i; i < 25; ++i) {
             RuleBook.Params memory p = _params();
             if (i < 16) p.materialWeightBps[i] = 10_001;
             else if (i == 16) p.reuseBonusBps = 10_001;
@@ -106,12 +106,54 @@ contract RuleBookTest is Test {
             else if (i == 19) p.circularityBonusBps = 10_001;
             else if (i == 20) p.maxPointsPerKg = 0;
             else if (i == 21) p.epochLength = 0;
-            else p.challengeWindow = 0;
+            else if (i == 22) p.challengeWindow = 0;
+            else if (i == 23) p.recPerPointE18 = 1 ether + 1;
+            else p.epochRecBudget = 1_000_000 ether + 1;
             vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, i));
             vm.prank(admin);
             rules.publish(DOC2, "", p);
         }
         assertEq(rules.versionCount(), 1);
+    }
+
+    /// @dev H9: límites duros de duración de época, ventana de impugnación, tasa y presupuesto.
+    function test_RevertWhen_TimeParamsOutsideHardLimits() public {
+        uint64[4] memory epochs = [uint64(1), 1 days - 1, 90 days + 1, type(uint64).max];
+        for (uint256 i; i < 4; ++i) {
+            RuleBook.Params memory p = _params();
+            p.epochLength = epochs[i];
+            vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 21));
+            vm.prank(admin);
+            rules.publish(DOC2, "", p);
+        }
+        uint64[4] memory windows = [uint64(1), 1 days - 1, 30 days + 1, type(uint64).max];
+        for (uint256 i; i < 4; ++i) {
+            RuleBook.Params memory p = _params();
+            p.challengeWindow = windows[i];
+            vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 22));
+            vm.prank(admin);
+            rules.publish(DOC2, "", p);
+        }
+        RuleBook.Params memory q = _params();
+        q.recPerPointE18 = type(uint128).max;
+        vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 23));
+        vm.prank(admin);
+        rules.publish(DOC2, "", q);
+        q = _params();
+        q.epochRecBudget = type(uint128).max;
+        vm.expectRevert(abi.encodeWithSelector(RuleBook.InvalidParam.selector, 24));
+        vm.prank(admin);
+        rules.publish(DOC2, "", q);
+        assertEq(rules.versionCount(), 1);
+    }
+
+    function test_HardLimitConstants() public view {
+        assertEq(rules.MIN_EPOCH_LENGTH(), 1 days);
+        assertEq(rules.MAX_EPOCH_LENGTH(), 90 days);
+        assertEq(rules.MIN_CHALLENGE_WINDOW(), 1 days);
+        assertEq(rules.MAX_CHALLENGE_WINDOW(), 30 days);
+        assertEq(rules.MAX_EPOCH_REC_BUDGET(), 1_000_000 ether);
+        assertEq(rules.MAX_REC_PER_POINT(), 1 ether);
     }
 
     function test_BoundaryParamsAreAccepted() public {
@@ -124,13 +166,25 @@ contract RuleBookTest is Test {
         p.energyEmissionPenaltyBpsPerKg = 10_000;
         p.circularityBonusBps = 10_000;
         p.maxPointsPerKg = 1;
-        p.epochLength = 1;
-        p.challengeWindow = 1;
+        p.epochLength = 1 days;
+        p.challengeWindow = 1 days;
         p.recPerPointE18 = 0;
         p.epochRecBudget = 0;
         vm.prank(admin);
         rules.publish(DOC2, "", p);
-        assertEq(rules.activeVersion(), 2);
+
+        p.epochLength = 90 days;
+        p.challengeWindow = 30 days;
+        p.recPerPointE18 = 1 ether;
+        p.epochRecBudget = 1_000_000 ether;
+        vm.prank(admin);
+        rules.publish(DOC2, "", p);
+        assertEq(rules.activeVersion(), 3);
+    }
+
+    function test_RevertWhen_ZeroAdmin() public {
+        vm.expectRevert(RuleBook.ZeroAddress.selector);
+        new RuleBook(address(0), DOC1, "ipfs://reglas-v1");
     }
 
     function test_RevertWhen_UnknownVersion() public {
