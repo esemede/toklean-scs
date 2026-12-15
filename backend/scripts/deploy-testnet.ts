@@ -8,11 +8,15 @@
  *   tsx scripts/deploy-testnet.ts deploy   # despliega, cablea roles, financia cuentas y cede el admin
  *   tsx scripts/deploy-testnet.ts verify   # lee la cadena y comprueba direcciones, cableado y roles
  *
+ * Fase comunitaria (RuleBook + ImpactLedger, sobre el despliegue anterior):
+ *   tsx scripts/deploy-testnet.ts plan-community | deploy-community | verify-community
+ *
  * Variables: ACCOUNTS_FILE (JSON { nombre: { address, privateKey } }, fuera del repositorio), RPC_URL,
  * ADMIN_ADDRESS (admin final; por defecto el de deployments), DEPLOYMENTS_FILE (lectura), OUT_FILE (escritura),
  * IMPERSONATE_ADMIN=1 (sólo fork local: ejecuta con anvil las acciones que debe firmar el admin).
  * Las claves nunca se imprimen ni se escriben en ningún archivo del repositorio.
  */
+import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -345,8 +349,141 @@ async function verify() {
   log('todo coincide');
 }
 
-const run = { plan, deploy, verify }[mode as 'plan'];
-if (!run) throw new Error('uso: tsx scripts/deploy-testnet.ts plan|deploy|verify');
+// ---------------------------------------------------------------------- fase comunitaria
+
+const communityRoles = { ATTESTER: role('ATTESTER_ROLE'), CHALLENGER: role('CHALLENGER_ROLE'), GOVERNOR: role('GOVERNOR_ROLE') };
+
+/** Hash y URI del documento de reglas de la versión 1: el texto de COMUNIDAD.md en el commit actual (provisional hasta tenerlo en IPFS). */
+function rulesDoc(): { docHash: Hex; uri: string } {
+  const bytes = readFileSync(join(root, 'docs', 'COMUNIDAD.md'));
+  const sha = execSync('git rev-parse HEAD', { cwd: root }).toString().trim();
+  return { docHash: keccak256(bytes), uri: `https://github.com/esemede/toklean-scs/blob/${sha}/docs/COMUNIDAD.md` };
+}
+
+const communitySpecs = (deployer: Address): Spec[] => {
+  const { docHash, uri } = rulesDoc();
+  return [
+    { key: 'RuleBook', name: 'RuleBook', args: () => [deployer, docHash, uri] },
+    { key: 'ImpactLedger', name: 'ImpactLedger', args: (a) => [dep.ToKleanToken, dep.CircularProductNFT, a.RuleBook, deployer] },
+  ];
+};
+
+async function planCommunity() {
+  const from = (accounts.deployer?.address ?? admin) as Address;
+  const ph = { RuleBook: dep.CircularProductNFT as Address };
+  let ok = true;
+  for (const s of communitySpecs(from)) {
+    const { abi, bytecode } = artifact(s.name);
+    const data = encodeDeployData({ abi, bytecode, args: s.args(ph) as never });
+    const est = await retry(`estimateGas ${s.name}`, () => pub.estimateGas({ account: from, data }));
+    const fits = est < GAS_CAP;
+    ok &&= fits;
+    log(`${s.name.padEnd(14)} ${String(est).padStart(10)} gas  ${fits ? `cabe (margen ${GAS_CAP - est})` : 'NO CABE'}`);
+  }
+  if (!ok) process.exit(1);
+}
+
+async function deployCommunity() {
+  const dpl = accounts.deployer;
+  if (!dpl) throw new Error('Falta la cuenta "deployer" en ACCOUNTS_FILE');
+  for (const n of ['atestador1', 'atestador2', 'impugnador']) if (!accounts[n]) throw new Error(`Falta la cuenta "${n}"`);
+  if (dep.RuleBook) throw new Error('RuleBook ya figura en el archivo de despliegue: no se vuelve a desplegar');
+  const account = privateKeyToAccount(dpl.privateKey);
+  const wallet = createWalletClient({ account, chain: sepolia, transport: http(rpcUrl, { retryCount: 4, retryDelay: 800 }) });
+  log(`deployer ${account.address} saldo ${Number(await retry('balance', () => pub.getBalance({ address: account.address }))) / 1e18} ETH · admin final ${admin}`);
+  let nonce = await retry('nonce', () => pub.getTransactionCount({ address: account.address, blockTag: 'pending' }));
+  const send = async (label: string, run: (n: number) => Promise<Hex>) => {
+    const hash = await run(nonce++);
+    const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
+    if (rcpt.status !== 'success') throw new Error(`${label}: la transacción revirtió (${hash})`);
+    log(`${label} ✓ ${hash.slice(0, 12)}… gas ${rcpt.gasUsed}`);
+    return rcpt;
+  };
+  const startBlock = Number(await retry('block', () => pub.getBlockNumber()));
+  const addr: Record<string, Address> = {};
+  const abis: Record<string, Abi> = {};
+  for (const sp of communitySpecs(account.address)) {
+    const { abi, bytecode } = artifact(sp.name);
+    abis[sp.key] = abi;
+    const data = encodeDeployData({ abi, bytecode, args: sp.args(addr) as never });
+    const est = await retry(`estimateGas ${sp.name}`, () => pub.estimateGas({ account: account.address, data }));
+    if (est >= GAS_CAP) throw new Error(`${sp.name} necesita ${est} de gas y el tope es ${GAS_CAP}: no se despliega`);
+    const gas = est + est / 100n > GAS_CAP ? GAS_CAP : est + est / 100n;
+    const rcpt = await send(`deploy ${sp.key}`, (n) => wallet.deployContract({ abi, bytecode, args: sp.args(addr) as never, gas, nonce: n }));
+    addr[sp.key] = getAddress(rcpt.contractAddress!);
+    log(`  ${sp.key} = ${addr[sp.key]}`);
+  }
+  const call = async (label: string, key: string, fn: string, args: unknown[]) => {
+    const address = addr[key]!;
+    const abi = abis[key]!;
+    const gas = await retry(`estimate ${label}`, () => pub.estimateContractGas({ address, abi, functionName: fn, args, account: account.address } as never));
+    return send(label, (n) => wallet.writeContract({ address, abi, functionName: fn, args, gas: gas + gas / 5n, nonce: n } as never));
+  };
+  // roles operativos: atestadores e impugnador en cuentas distintas entre sí y del auditor/fabricante del pasaporte
+  await call('grant ATTESTER→atestador1', 'ImpactLedger', 'grantRole', [communityRoles.ATTESTER, accounts.atestador1!.address]);
+  await call('grant ATTESTER→atestador2', 'ImpactLedger', 'grantRole', [communityRoles.ATTESTER, accounts.atestador2!.address]);
+  await call('grant CHALLENGER→impugnador', 'ImpactLedger', 'grantRole', [communityRoles.CHALLENGER, accounts.impugnador!.address]);
+  const fund = parseEther(process.env.OPS_FUND_ETH ?? '0.004');
+  for (const n of ['atestador1', 'atestador2', 'impugnador']) await send(`fund ${n}`, (nn) => wallet.sendTransaction({ to: accounts[n]!.address, value: fund, nonce: nn }));
+  // el admin final recibe el control y el deployer renuncia (primero se concede todo, luego se renuncia)
+  const owned: [string, Hex[]][] = [
+    ['RuleBook', [DEFAULT_ADMIN, communityRoles.GOVERNOR]],
+    ['ImpactLedger', [DEFAULT_ADMIN]],
+  ];
+  for (const [key, roles] of owned) for (const r of roles) await call(`handover ${key} +admin`, key, 'grantRole', [r, admin]);
+  for (const [key, roles] of owned) for (const r of [...roles].reverse()) await call(`handover ${key} −deployer`, key, 'renounceRole', [r, account.address]);
+
+  writeFileSync(outPath, JSON.stringify({ ...dep, ...addr, communityStartBlock: startBlock }, null, 2) + '\n');
+  const accPath = outPath.replace(/\.json$/, '.accounts.json');
+  const pub0 = JSON.parse(readFileSync(accPath, 'utf8'));
+  writeFileSync(accPath, JSON.stringify({ ...pub0, atestador1: accounts.atestador1!.address, atestador2: accounts.atestador2!.address, impugnador: accounts.impugnador!.address }, null, 2) + '\n');
+  log(`listo. Direcciones en ${outPath}. Pendiente del admin (solo si se enciende la emisión de REC): grantRole(MINTER_ROLE, ImpactLedger) en ToKleanToken.`);
+}
+
+async function verifyCommunity() {
+  const d = JSON.parse(readFileSync(outPath, 'utf8')) as Record<string, string>;
+  const acc = JSON.parse(readFileSync(outPath.replace(/\.json$/, '.accounts.json'), 'utf8')) as Record<string, Address>;
+  let bad = 0;
+  const check = (label: string, ok: boolean) => {
+    if (!ok) bad++;
+    log(`${ok ? '✓' : '✗'} ${label}`);
+  };
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const read = <T>(key: string, fn: string, args: unknown[] = [], abiName = key) =>
+    retry(`${key}.${fn}`, () => pub.readContract({ address: d[key] as Address, abi: artifact(abiName).abi, functionName: fn, args } as never)) as Promise<T>;
+  const has = (key: string, r: Hex, who: Address) => read<boolean>(key, 'hasRole', [r, who]);
+  for (const k of ['RuleBook', 'ImpactLedger']) {
+    const code = await retry(`code ${k}`, () => pub.getCode({ address: d[k] as Address }));
+    check(`${k} tiene código (${((code?.length ?? 2) - 2) / 2} bytes)`, !!code && code !== '0x');
+  }
+  check('ImpactLedger.rules = RuleBook', same(await read<string>('ImpactLedger', 'rules'), d.RuleBook!));
+  check('ImpactLedger.passports = pasaporte v2', same(await read<string>('ImpactLedger', 'passports'), d.CircularProductNFT!));
+  check('ImpactLedger.token = ToKleanToken', same(await read<string>('ImpactLedger', 'token'), d.ToKleanToken!));
+  check('RuleBook: versión activa = 1', (await read<bigint>('RuleBook', 'activeVersion')) === 1n);
+  const params = await read<{ epochRecBudget: bigint }>('RuleBook', 'paramsOf', [1n]);
+  check('RuleBook v1: presupuesto de REC = 0 (emisión apagada)', BigInt(params.epochRecBudget) === 0n);
+  for (const k of ['RuleBook', 'ImpactLedger']) {
+    check(`${k}: admin tiene DEFAULT_ADMIN`, await has(k, DEFAULT_ADMIN, acc.admin!));
+    check(`${k}: el deployer ya no es admin`, !(await has(k, DEFAULT_ADMIN, acc.deployer!)));
+  }
+  check('RuleBook: admin = GOVERNOR y el deployer no', (await has('RuleBook', communityRoles.GOVERNOR, acc.admin!)) && !(await has('RuleBook', communityRoles.GOVERNOR, acc.deployer!)));
+  for (const n of ['atestador1', 'atestador2']) {
+    check(`${n}: ATTESTER y no CHALLENGER`, (await has('ImpactLedger', communityRoles.ATTESTER, acc[n]!)) && !(await has('ImpactLedger', communityRoles.CHALLENGER, acc[n]!)));
+  }
+  check('impugnador: CHALLENGER y no ATTESTER', (await has('ImpactLedger', communityRoles.CHALLENGER, acc.impugnador!)) && !(await has('ImpactLedger', communityRoles.ATTESTER, acc.impugnador!)));
+  const verifierRole = role('VERIFIER_ROLE');
+  const passportHas = (r: Hex, who: Address) => retry('passport hasRole', () => pub.readContract({ address: d.CircularProductNFT as Address, abi: artifact('CircularProductNFT').abi, functionName: 'hasRole', args: [r, who] } as never)) as Promise<boolean>;
+  check('los atestadores NO son VERIFIER del pasaporte (roles disjuntos)', !(await passportHas(verifierRole, acc.atestador1!)) && !(await passportHas(verifierRole, acc.atestador2!)));
+  check('el admin NO es atestador ni impugnador', !(await has('ImpactLedger', communityRoles.ATTESTER, acc.admin!)) && !(await has('ImpactLedger', communityRoles.CHALLENGER, acc.admin!)));
+  if (bad) {
+    log(`${bad} comprobación(es) fallida(s)`);
+    process.exit(1);
+  }
+  log('todo coincide');
+}
+
+const run = { plan, deploy, verify, 'plan-community': planCommunity, 'deploy-community': deployCommunity, 'verify-community': verifyCommunity }[mode as 'plan'];
+if (!run) throw new Error('uso: tsx scripts/deploy-testnet.ts plan|deploy|verify|plan-community|deploy-community|verify-community');
 run().catch((e) => {
   console.error(`[deploy] ERROR: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);

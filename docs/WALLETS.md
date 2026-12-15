@@ -27,6 +27,19 @@ Las cuentas operativas se generaron para testnet (sin valor); **sus claves viven
 | Despliegue | `0x19a72802a49ac30312152D46D6FcdaC3c7236A9d` | **Renunció a todos sus roles**; solo conserva saldo sobrante |
 | Cuenta de pruebas de la tienda (antigua) | `0x274954A52c07c2aF7465B21058fE4bF8dDdCfBed` | Sin roles; su tienda era del registro anterior |
 
+### Contratos comunitarios (`RuleBook` e `ImpactLedger`; propuesta de roles, aún sin desplegar)
+
+| Rol | Contrato | Cuenta | Regla |
+|---|---|---|---|
+| `DEFAULT_ADMIN_ROLE` y `GOVERNOR_ROLE` | RuleBook | admin `0x4833…` | En producción: Safe detrás de un Timelock |
+| `DEFAULT_ADMIN_ROLE` | ImpactLedger | admin `0x4833…` | Solo él puede `resetChallenges` y `pardon` (apelación); cada uso necesita un acta del comité |
+| `ATTESTER_ROLE` | ImpactLedger | `atestador1` `0x0F0F6670A579d91b55691732Ab8241dBc341f8Ca`, `atestador2` `0x8b100144Cb3EaC9Fe5944e1813fF892fd50B3271` | Entidades distintas entre sí; **no** pueden ser VERIFIER del pasaporte, fabricante ni impugnador |
+| `CHALLENGER_ROLE` | ImpactLedger | `impugnador` `0xA99A3627102f694d4A64D5eb11f1E12c2C62Ad1d` | Distinto de los atestadores, del auditor y del fabricante. El contrato impide tener ambos roles |
+| `MINTER_ROLE` del token | ImpactLedger | **sin conceder** | Solo cuando `contador` proponga un presupuesto de REC y el usuario lo apruebe; mientras el presupuesto sea 0 no se emite REC |
+
+**Rotación de un atestador (runbook):** (1) dar `ATTESTER_ROLE` a la cuenta nueva; (2) finalizar o dejar finalizadas las atestaciones pendientes de la vieja; (3) recién entonces quitarle el rol. Si se quita antes, cualquiera puede anular sus atestaciones pendientes con `voidAttestation` (hallazgo A1).
+**Alertas obligatorias del indexador:** `ChallengesReset`, `Pardoned`, `RulesPublished`, `RoleGranted` y `RoleRevoked` de ambos contratos.
+
 Separación de funciones verificada en la cadena: el admin **no** tiene `MERCHANT_ADMIN` ni `ARBITER`; el fabricante y el auditor son cuentas distintas.
 Los contratos anteriores (registro, catálogo, marketplace y token de la primera versión) quedaron **abandonados**.
 
