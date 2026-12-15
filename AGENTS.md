@@ -378,6 +378,7 @@ siguientes redespliegues.
   **Si hay que reindexar desde cero, usa un RPC con historial de logs (Alchemy o Infura) como secreto `RPC_URL`, o
   repite esa verificación antes de adelantar un bloque inicial.** Adelantarlo sin verificar descarta comercios y
   pedidos antiguos sin avisar.
+- **Bloque inicial del índice del marketplace.** `MARKETPLACE_START_BLOCK` debe quedar a menos de ~8.000 bloques de la cabeza **en el momento de desplegar el Worker**: con el RPC público, rangos más viejos fallan (`pruned history`) y el índice se atasca sin errores visibles (`lastBlock` de la fila `meta.state` deja de avanzar). Pasó en el redespliegue del 2026-12-15: el valor se calculó cinco días antes y quedó ~37.000 bloques atrás.
 - **`/health` por instancia.** `ready` y `head` viven en la memoria de cada instancia del Worker; la que atiende
   `/health` suele no haber sincronizado y muestra `ready: false` y `head: 0` aunque el índice en D1 esté al día
   (`lastBlock` sí avanza). No lo usa el frontend.

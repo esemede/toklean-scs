@@ -259,6 +259,7 @@ Ejecutas lo que ya fue construido y verificado. **Cada despliegue en un entorno 
 
 ## Trampas conocidas
 - `wrangler deploy` borra variables de texto plano que no estén en `wrangler.toml` → usar `--keep-vars` o pasar a Secret (`PINATA_JWT`).
+- **`MARKETPLACE_START_BLOCK` se fija al momento de desplegar el Worker, a menos de ~8.000 bloques de la cabeza** (el RPC público solo conserva ~10.000 bloques de logs y falla en ~75 % de los rangos más viejos): si el valor queda atrás por días, el índice se atasca sin errores visibles (`/health.lastBlock` deja de avanzar). Antes de adelantarlo, comprobar con las cuentas de los contratos (`listingCount`, `orderCount`, productos acuñados, logs de la ventana reciente) que no hay eventos relevantes.
 - El token de Cloudflare vence; caduca sin aviso y falla con 401. Pedir uno nuevo con los permisos mínimos (Workers Scripts: Edit, D1: Edit, Account Settings: Read, Pages: Read) y revocarlo al terminar.
 - El entorno de Claude Code bloquea `*.pages.dev`, `toklean.cl` y la descarga de binarios sin permiso: verifica Pages por API, no con el navegador.
 - Los multiplicadores de gas dependen del tamaño del contrato: recalcularlos si cambió.
