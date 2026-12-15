@@ -160,3 +160,156 @@ Valores leídos de un gráfico (tCO2eq/MWh, precisión ±0,005; **no** son datos
 - Promedio de los 20 meses: ≈ 0,247 (coincide con el marcador del gráfico). Promedio 2025: ≈ 0,247.
 - Agosto 2026 (0,134) es el mínimo de la serie y un valor atípico; no representa el año. Estacionalidad: máximos en invierno (jun-jul).
 - **Propuesta para `Grid`: 240 g/kWh**, rotulado "estimación, promedio SEN 12 meses a ago-2026, metodología Res. Ex. 61/2026", con revisión anual. El 200 propuesto antes (SEN 2024, metodología anterior) subestimaba el valor actual.
+
+---
+
+## Impacto en umbrales y llamada a firmar
+
+Autor: agente `contratos`, 2026-12-15. Sólo análisis y preparación: **no se firmó ni envió ninguna transacción** ni se
+cambió código. Las lecturas on-chain son `eth_call`/`eth_estimateGas` contra Sepolia (RPC público), sin enviar nada.
+
+### A. Estado verificado en Sepolia (lectura on-chain, 2026-12-15)
+
+Corrección a la sección 8: `EnergyFactors` **sí está desplegado en Sepolia** (`deployments/11155111.json`).
+
+- `EnergyFactors` `0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237`: `factors(0..5)` = 30, 480, 850, 1000, 400, 800.
+- `CircularProductNFT` v2 `0x8508E342a8A8931F12DfEbE31748489d603279Ca`: `energyFactors()` apunta a la dirección de
+  arriba; `criteria()` = reciclado ≥ 3000 bps, renovable ≥ 5000 bps, ≤ 2000 gCO2e/kg.
+- `hasRole(DEFAULT_ADMIN_ROLE, 0x48332BEf71a2f41E7EAf4d1d57891828633A6360)` = `true` (la cuenta `admin` del despliegue).
+  Su código empieza por `0xef0100…`: es una EOA con delegación EIP-7702, no un multisig. Válido para testnet; en
+  mainnet el admin debe ser multisig/Timelock.
+
+### B. Cómo usa el contrato los factores (lo que determina el impacto)
+
+- `manufacture` llama a `energyFactors.totals(energy)` y **guarda** `co2eGrams = proceso + Σ floor(wh × factor / 1000)` y
+  `renewableEnergyBps`. `certify` evalúa `meetsCleanCriteria` sobre lo **guardado**. Por tanto el cambio sólo afecta a
+  productos fabricados **después** de la transacción; los ya fabricados (certificados o pendientes) no cambian.
+- El criterio de renovable (≥ 50 %) **no depende de los factores** (sólo de los Wh por tipo). El único criterio afectado
+  es `co2ePerKg ≤ 2000`.
+- Con renovable ≥ 50 %, a lo sumo la mitad de la energía puede ser de red. Intensidad de la energía para la mezcla
+  límite 50 % renovable / 50 % red: antes 0,5·30 + 0,5·480 = **255 g/kWh**; después 0,5·40 + 0,5·240 = **140 g/kWh** (−45 %).
+
+### C. Ejemplos (calculados con la misma aritmética entera del contrato)
+
+Umbral 2000 g/kg. "R" = renovable, "G" = red. Energía en g CO2e; intensidad en g CO2e/kg de producto.
+
+| Caso | % renov. | Energía antes | g/kg antes | Energía después | g/kg después | ¿Cumple los 3 criterios? |
+|---|---|---|---|---|---|---|
+| Smoke test: 800 Wh R + 200 Wh G, proceso 300 g, 1 kg | 80 % | 120 | 420 sí | 80 | 380 sí | sí → sí (sin cambio) |
+| 50R/50G, 4 kWh, proceso 1000 g, 1 kg | 50 % | 1020 | 2020 no | 560 | 1560 sí | **no → sí** |
+| 50R/50G, 5 kWh, proceso 1000 g, 1 kg | 50 % | 1275 | 2275 no | 700 | 1700 sí | **no → sí** |
+| 50R/50G, 8 kWh, sin proceso, 1 kg | 50 % | 2040 | 2040 no | 1120 | 1120 sí | **no → sí** |
+| 50R/50G, 14 kWh, sin proceso, 1 kg | 50 % | 3570 | 3570 no | 1960 | 1960 sí | **no → sí** |
+| 20R/80G, 3 kWh, proceso 1000 g, 1 kg | 20 % | 1170 | 2170 no | 600 | 1600 sí | no → no (falla renovable) |
+| 100 % R, 60 kWh, sin proceso, 1 kg | 100 % | 1800 | 1800 sí | 2400 | 2400 no | **sí → no** |
+| Seed "Banca": 40 kWh 60 % R, proceso 150 kg, 100 kg | 60 % | 8400 | 1584 sí | 4800 | 1548 sí | sí → sí |
+| Seed "Maceta": 30 kWh 20 % R, proceso 300 kg, 100 kg | 20 % | 11700 | 3117 no | 6000 | 3060 no | no → no |
+| 50R/50 diésel, 4 kWh, sin proceso, 1 kg (diésel sin cambio) | 50 % | 1760 | 1760 sí | 1780 | 1780 sí | sí → sí |
+
+Presupuesto de energía con proceso 0 (kWh por kg de producto que caben bajo 2000 g/kg):
+- Mezcla 50R/50G: antes **7,8 kWh/kg**, después **14,3 kWh/kg** (×1,82).
+- 100 % renovable: antes 66,7 kWh/kg, después 50 kWh/kg (×0,75).
+- En general, con proceso P g/kg el margen para energía es (2000 − P); el cambio sólo mueve cuánta energía de red cabe en él.
+
+### D. ¿Recalibrar el umbral de 2000 g/kg?
+
+**Recomendación: no recalibrar ahora en Sepolia; sí antes de mainnet, por otra razón.**
+
+- El cambio de `Grid` es una corrección de medida (480 era promedio mundial; 240 ≈ SEN Chile 12 meses), no una relajación
+  de política. Los productos que pasan a cumplir lo hacen porque antes se les atribuían emisiones de red ~2 veces mayores
+  que las reales en Chile. Bajar el umbral para "compensar" castigaría a quien declara bien.
+- No hay un valor único que conserve la exigencia anterior: el umbral es total (proceso + energía) y el cambio sólo
+  afecta la parte de energía. Para mantener exactamente la misma exigencia en un producto 50R/50G con proceso P,
+  el umbral debería ser P + (2000 − P) × 140/255, que depende de P.
+- El problema de fondo es que **2000 g/kg no tiene fuente documentada** (`script/DeployProductV2.s.sol` sólo dice
+  "≤ 2 kg CO2e por kg"). Antes de mainnet, `cumplimiento` con un especialista en huella de carbono debe fijarlo con fuente
+  y, si se justifica, por categoría de material. Cambiarlo no requiere redespliegue: `setCriteria` (DEFAULT_ADMIN_ROLE).
+- Si el humano prefiere no ampliar el margen de energía de red en testnet mientras tanto, la alternativa es aplicar sólo
+  `Renewable = 40` y dejar `Grid` para cuando el 2000 tenga fuente. No lo recomiendo: perpetúa un factor sabidamente erróneo.
+
+### E. ¿Abre algún hueco?
+
+1. **Productos que pasan sólo por el cambio de factor**: sí existen (tabla C, filas "no → sí"), acotados a mezclas con
+   ≥ 50 % renovable y energía de red entre ~7,8 y ~14,3 kWh/kg (o menos si hay emisiones de proceso). Es el efecto buscado
+   y no un fallo de seguridad, pero hace que los productos de antes y de después **no sean comparables**. Rotular en la UI
+   y en el informe "factores vigentes al fabricar" (ver F).
+2. **Sin efecto retroactivo**: un producto pendiente (`Declared`) fabricado antes conserva su CO2e calculado con 480; no
+   empieza a cumplir. Para aprovechar el factor nuevo tendría que fabricarse otro pasaporte, lo que exige consumir de
+   nuevo material reciclado de lotes (no se duplica gratis). Riesgo bajo; el auditor debería rechazar duplicados del mismo
+   objeto físico.
+3. **Ventana de la transacción**: la llamada es pública en el mempool; un fabricante podría adelantar o retrasar su
+   `manufacture` para caer en un lado u otro. El efecto máximo es el de la tabla C; aceptable en testnet. En mainnet,
+   anunciar la fecha del cambio por adelantado y ejecutarlo vía Timelock.
+4. **Renovable 30 → 40** endurece levemente: productos 100 % renovables con mucha energía (> 50 kWh/kg) dejan de cumplir.
+   Efecto marginal.
+5. **Supuesto heredado, no nuevo**: `Renewable` es ciclo de vida y `Grid` (SEN) es operacional; la mezcla de alcances
+   favorece a la red (sección 5). Y la declaración "Renewable" sigue dependiendo de evidencia que revisa el auditor; el
+   contrato no puede verificarla. El cambio de factores no agrava este punto, pero ya no hay "colchón" del 480.
+6. `RuleBook` define `energyEmissionPenaltyBpsPerKg` (castigo por kg de CO2e de energía); hoy no lo consume ningún contrato,
+   pero si el puntaje off-chain lo usa, los puntos de productos nuevos también cambian. Avisar a `contador`/`backend`.
+
+### F. Trazabilidad del año y la fuente sin redesplegar
+
+**Hecho**: el contrato no lo permite. `setFactor` sólo emite `FactorUpdated(kind, gramsPerKWh)`; no hay `docHash`,
+versión ni año, y el backend hoy **no indexa** `FactorUpdated` (no aparece en `backend/src`). Las pruebas tampoco lo cubren
+porque no existe. Agregarlo exige redesplegar `EnergyFactors` **y** `CircularProductNFT` (que lo guarda como `immutable`),
+lo que arrastra a `LivingProduct` y `ToKleanCatalog`. No se justifica por esto.
+
+`RuleBook.publish(docHash, uri, params)` sí guarda un `docHash`, pero publicar una versión cambia las reglas activas de la
+comunidad (exige reenviar todos los `Params`): **no usarlo** para esto.
+
+**Alternativa mínima propuesta (sin redespliegue):**
+1. Publicar en IPFS (Pinata) un JSON con la tabla vigente: valores por tipo, unidad, alcance (operacional / ciclo de vida),
+   fuente con URL, año o período (p. ej. "SEN sep-2025 a ago-2026, Res. Ex. 61/2026"), fecha de vigencia y autor.
+2. Calcular `keccak256` del archivo y anotarlo aquí y en `CONTEXT.md` junto con el CID, la fecha y los hashes de las dos
+   transacciones.
+3. **Ancla on-chain opcional, gratis**: el ABI decoder de Solidity ignora calldata sobrante, así que se puede añadir el
+   hash de 32 bytes al final del calldata de `setFactor`. Verificado con `eth_estimateGas` en Sepolia desde el admin:
+   `setFactor(1,240)` + 32 bytes extra no revierte (32.565 gas frente a 32.052 sin sufijo). El hash queda en el `input` de
+   la transacción, fechado por el bloque. Limitaciones: la UI "Write Contract" de Etherscan no lo permite (hay que usar
+   `cast send` con datos crudos o el constructor de transacciones del multisig) y el indexador no lo lee; es evidencia,
+   no estado.
+4. Pedir a `backend` que indexe `FactorUpdated` (historial de factores por bloque) para poder mostrar "factores vigentes
+   al fabricar" junto a cada pasaporte.
+5. Para una futura v3 / mainnet (requiere redespliegue, no ahora): `setFactors(uint32[6], bytes32 docHash, string uri)`
+   con evento `FactorsUpdated(version, factors, docHash, uri)`; o que el constructor reciba los valores ya documentados.
+
+### G. Llamada a firmar (Sepolia; **no ejecutada**)
+
+Precondición: que un humano valide la tabla (sección 3, con `Grid = 240`) y el punto D. Red: Sepolia (11155111).
+
+- Contrato: `EnergyFactors` `0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237`
+- Firmante: cuenta con `DEFAULT_ADMIN_ROLE`: `0x48332BEf71a2f41E7EAf4d1d57891828633A6360` (verificado arriba).
+- Función: `setFactor(uint8 kind, uint32 gramsPerKWh)`, selector **`0xb2f54db0`** (`EnergyType` es `uint8` en el ABI).
+- Valor (ETH): 0. Gas estimado (`eth_estimateGas`, 2026-12-15): 32.040 y 32.052; un límite de 50.000 sobra.
+
+| # | Cambio | Argumentos | Calldata |
+|---|---|---|---|
+| 1 | Renewable 30 → 40 | `kind = 0`, `gramsPerKWh = 40` | `0xb2f54db000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000028` |
+| 2 | Grid 480 → 240 | `kind = 1`, `gramsPerKWh = 240` | `0xb2f54db0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000f0` |
+
+Diésel, bencina, leña y otro: sin cambio (no se llama).
+
+Con `cast` (el firmante usa su propia cuenta; ninguna clave pasa por aquí):
+
+```
+cast send 0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237 "setFactor(uint8,uint32)" 0 40  --rpc-url <sepolia> --account <admin>
+cast send 0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237 "setFactor(uint8,uint32)" 1 240 --rpc-url <sepolia> --account <admin>
+```
+
+ABI mínimo para Etherscan ("Add Custom ABI" / "Write as Proxy" no aplica; es contrato normal):
+
+```json
+[
+  {"type":"function","name":"setFactor","stateMutability":"nonpayable",
+   "inputs":[{"name":"kind","type":"uint8"},{"name":"gramsPerKWh","type":"uint32"}],"outputs":[]},
+  {"type":"function","name":"factors","stateMutability":"view",
+   "inputs":[{"name":"","type":"uint256"}],"outputs":[{"name":"","type":"uint32"}]},
+  {"type":"event","name":"FactorUpdated","anonymous":false,
+   "inputs":[{"name":"kind","type":"uint8","indexed":true},{"name":"gramsPerKWh","type":"uint32","indexed":false}]}
+]
+```
+
+Comprobación después de firmar: `factors(0) = 40`, `factors(1) = 240`, dos eventos `FactorUpdated`; anotar fecha, hashes
+de transacción, CID/hash de la tabla (F) en este documento y en `CONTEXT.md`. En mainnet: multisig/Timelock y aprobación
+humana explícita; nada de esto la sustituye.
