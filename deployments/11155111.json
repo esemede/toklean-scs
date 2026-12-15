@@ -18,5 +18,8 @@
   "marketplaceStartBlock": 12275972,
   "EnergyFactors": "0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237",
   "LivingProduct": "0x4c639e4EEb96384413C2E92b03976772F4cE7221",
-  "productV2StartBlock": 12275972
+  "productV2StartBlock": 12275972,
+  "RuleBook": "0xF5Ac0c0bbc6DFbD5f64Df3A601a7982c7A72792c",
+  "ImpactLedger": "0xed921D5fa5B7e20Ead50EB3e172a277ADC32f1aB",
+  "communityStartBlock": 12344703
 }
