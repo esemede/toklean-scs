@@ -6,6 +6,9 @@
  */
 import { createPublicClient, createWalletClient, http, type PublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { viemCommunityChain } from '../src/community/chain.ts';
+import { alertLine, decodeAll, isAlert } from '../src/community/events.ts';
+import { CommunityService } from '../src/community/service.ts';
 import { createApi } from '../src/api/router.ts';
 import { RateLimiter } from '../src/auth.ts';
 import { viemChainReader, type ChainReader } from '../src/indexer/chain.ts';
@@ -53,7 +56,7 @@ function build(env: Env): App {
   const client: PublicClient = createPublicClient({ transport: http(cfg.rpcUrl, { batch: true }) });
   const chain = viemChainReader(client, cfg.deployment);
   // En Workers las URIs http sólo son propias del backend en desarrollo; los archivos viven en IPFS.
-  const policy: UriPolicy = { gateway: cfg.gateway, baseUrl: 'https://backend.invalid', allowedHosts: cfg.allowedHosts };
+  const policy: UriPolicy = { gateway: cfg.gateway, fetchGateways: cfg.fetchGateways, baseUrl: 'https://backend.invalid', allowedHosts: cfg.allowedHosts };
   const indexer = new Indexer({
     chain,
     chainId: cfg.deployment.chainId,
@@ -73,6 +76,8 @@ function build(env: Env): App {
     tx = viemTxSender(client, wallet, cfg.deployment.ToKleanMarketplace, false);
   }
 
+  const d = cfg.deployment;
+  const community = d.RuleBook && d.ImpactLedger ? { ruleBook: d.RuleBook, impactLedger: d.ImpactLedger } : undefined;
   const logIndex = cfg.logs
     ? new LogIndex({
         reader: viemRawLogReader(client, cfg.logs.addresses),
@@ -82,8 +87,14 @@ function build(env: Env): App {
         confirmations: cfg.confirmations,
         maxChunksPerRun: cfg.maxChunksPerRun,
         log: (m) => console.log(m),
+        // Alertas: líneas "ALERT ..." en los logs del Worker (wrangler tail / Workers Logs) para eventos sensibles.
+        onNewLogs: community ? (logs) => decodeAll(logs, community).filter(isAlert).forEach((e) => console.log(alertLine(e))) : undefined,
       })
     : undefined;
+  const communityService =
+    community && logIndex
+      ? new CommunityService({ addresses: community, startBlock: d.communityStartBlock, logs: logIndex, chain: viemCommunityChain(client, community.ruleBook, community.impactLedger) })
+      : undefined;
 
   const api = createApi({
     indexer,
@@ -94,6 +105,7 @@ function build(env: Env): App {
     corsOrigins: cfg.corsOrigins,
     uploadsPerHour: cfg.uploadsPerHour,
     logs: logIndex,
+    community: communityService,
     // Límite de subidas por isolate (no global): suficiente para frenar abusos simples.
     now: () => Math.floor(Date.now() / 1000),
   });

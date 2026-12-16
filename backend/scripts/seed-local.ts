@@ -89,7 +89,7 @@ export async function seedLocal(opts: SeedOptions): Promise<SeedResult> {
   // ---- publicaciones
   const created: { id: number; name: string }[] = [];
   const catalogCount = async () => Number(await pub.readContract({ address: d.ToKleanCatalog, abi: toKleanCatalogAbi, functionName: 'listingCount' }));
-  const TKN = 1n;
+  const TKLN = 1n;
   const REC = 2n;
   const list = async (
     seller: HDAccount,
@@ -130,20 +130,20 @@ export async function seedLocal(opts: SeedOptions): Promise<SeedResult> {
           shipping: { regions: ['CL'], days: 7, carbonOffset: true },
         },
         [[16, 120, 98], [120, 190, 160]],
-        { kind: 0, payment: TKN, price: '120', stock: 1, productTokenId: tokenId },
+        { kind: 0, payment: TKLN, price: '120', stock: 1, productTokenId: tokenId },
       );
       break;
     }
   }
 
   const compost = await list(eco, { name: 'Taller de compostaje en casa', description: 'Taller práctico de 2 horas para aprender a compostar en departamento. Incluye kit de inicio.', category: 'education', tags: ['taller', 'compost'], shipping: { regions: ['CL', 'online'] } }, [[110, 80, 40], [200, 170, 110]], { kind: 1, payment: REC, price: '25', stock: 20 });
-  const bag = await list(eco, { name: 'Bolsas de algodón orgánico (pack x3)', description: 'Tres bolsas reutilizables de algodón orgánico certificado.', category: 'fashion', tags: ['bolsas', 'algodón'], condition: 'new', sustainability: { certifications: ['GOTS'] }, shipping: { regions: ['CL'], days: 4 } }, [[190, 150, 90], [240, 220, 170]], { kind: 0, payment: TKN, price: '9.5', stock: 40 });
-  const pot = await list(eco, { name: 'Maceta de cerámica reciclada', description: 'Maceta artesanal hecha con cerámica recuperada de talleres locales.', category: 'home', tags: ['maceta', 'cerámica'], condition: 'refurbished', shipping: { regions: ['CL'], days: 6 } }, [[150, 70, 50], [230, 160, 130]], { kind: 0, payment: TKN, price: '14', stock: 8 });
+  const bag = await list(eco, { name: 'Bolsas de algodón orgánico (pack x3)', description: 'Tres bolsas reutilizables de algodón orgánico certificado.', category: 'fashion', tags: ['bolsas', 'algodón'], condition: 'new', sustainability: { certifications: ['GOTS'] }, shipping: { regions: ['CL'], days: 4 } }, [[190, 150, 90], [240, 220, 170]], { kind: 0, payment: TKLN, price: '9.5', stock: 40 });
+  const pot = await list(eco, { name: 'Maceta de cerámica reciclada', description: 'Maceta artesanal hecha con cerámica recuperada de talleres locales.', category: 'home', tags: ['maceta', 'cerámica'], condition: 'refurbished', shipping: { regions: ['CL'], days: 6 } }, [[150, 70, 50], [230, 160, 130]], { kind: 0, payment: TKLN, price: '14', stock: 8 });
   await list(eco, { name: 'Pack de empaques compostables', description: 'Cien empaques compostables para ecommerce, sin plástico.', category: 'packaging', tags: ['empaque'], sustainability: { recycledContentPct: 60 }, shipping: { regions: ['CL'], days: 5 } }, [[60, 130, 80], [170, 220, 150]], { kind: 0, payment: REC, price: '32', stock: 15 });
 
   // ---- compras en distintos estados
   await send(admin, d.ToKleanToken, toKleanTokenAbi, 'grantRole', [(await pub.readContract({ address: d.ToKleanToken, abi: toKleanTokenAbi, functionName: 'MINTER_ROLE' })) as Hex, admin.address]).catch(() => undefined);
-  for (const id of [TKN, REC]) await send(admin, d.ToKleanToken, toKleanTokenAbi, 'mint', [buyer.address, id, parseEther('1000')]);
+  for (const id of [TKLN, REC]) await send(admin, d.ToKleanToken, toKleanTokenAbi, 'mint', [buyer.address, id, parseEther('1000')]);
   await send(buyer, d.ToKleanToken, toKleanTokenAbi, 'setApprovalForAll', [d.ToKleanMarketplace, true]);
 
   const price = async (id: number) => ((await pub.readContract({ address: d.ToKleanCatalog, abi: toKleanCatalogAbi, functionName: 'getListing', args: [BigInt(id)] })) as { price: bigint }).price;

@@ -16,7 +16,7 @@ const order = (id: number, status: OrderRecord['status'], deadline: number): Ord
   feeBps: 0,
   porBps: 0,
   paymentId: 1,
-  paymentSymbol: 'TKN',
+  paymentSymbol: 'TKLN',
   status,
   rated: false,
   deadline,

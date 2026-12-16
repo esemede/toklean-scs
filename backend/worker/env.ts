@@ -21,10 +21,16 @@ export interface Env {
   MERCHANT_REGISTRY: string;
   CATALOG: string;
   MARKETPLACE: string;
+  /** Fase comunidad (opcionales): RuleBook, ImpactLedger y su bloque de despliegue. */
+  RULE_BOOK?: string;
+  IMPACT_LEDGER?: string;
+  COMMUNITY_START_BLOCK?: string;
 
   CORS_ORIGINS?: string;
   ALLOWED_HOSTS?: string;
   IPFS_GATEWAY?: string;
+  /** Gateways de respaldo para descargar metadata (coma, en orden). Sin definir: sólo IPFS_GATEWAY. */
+  IPFS_GATEWAYS?: string;
   CONFIRMATIONS?: string;
   UPLOADS_PER_HOUR?: string;
   MAX_CHUNKS_PER_RUN?: string;
@@ -61,6 +67,7 @@ export interface WorkerConfig {
   pinataApiUrl?: string;
   keeperKey?: `0x${string}`;
   gateway: string;
+  fetchGateways: string[];
   allowedHosts: string[];
   corsOrigins: string[];
   confirmations: number;
@@ -83,6 +90,9 @@ export function readConfig(env: Env): WorkerConfig {
     ToKleanCatalog: env.CATALOG,
     ToKleanMarketplace: env.MARKETPLACE,
     marketplaceStartBlock: int(env.MARKETPLACE_START_BLOCK, 0),
+    RuleBook: env.RULE_BOOK || undefined,
+    ImpactLedger: env.IMPACT_LEDGER || undefined,
+    communityStartBlock: env.COMMUNITY_START_BLOCK ? int(env.COMMUNITY_START_BLOCK, 0) : undefined,
   });
   return {
     rpcUrl: base.RPC_URL,
@@ -91,6 +101,7 @@ export function readConfig(env: Env): WorkerConfig {
     pinataApiUrl: env.PINATA_API_URL || undefined,
     keeperKey: env.KEEPER_PRIVATE_KEY ? (env.KEEPER_PRIVATE_KEY as `0x${string}`) : undefined,
     gateway: env.IPFS_GATEWAY ?? 'https://gateway.pinata.cloud/ipfs/',
+    fetchGateways: csv(env.IPFS_GATEWAYS),
     allowedHosts: csv(env.ALLOWED_HOSTS),
     corsOrigins: csv(env.CORS_ORIGINS),
     confirmations: int(env.CONFIRMATIONS, 2),

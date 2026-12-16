@@ -19,6 +19,8 @@ export const listingsQuery = z.object({
   clean: flag.optional(),
   /** `true` (por defecto): sólo comprables ahora; `false`: también agotadas, pausadas y cerradas. */
   available: flag.default(true),
+  /** `true`: incluye también publicaciones con metadata aún en proceso (`pending`), marcadas con `processing: true`. */
+  includePending: z.enum(['1','true','0','false']).transform((v) => v === '1' || v === 'true').default(false),
   minPrice: ether.optional(),
   maxPrice: ether.optional(),
   sort: z.enum(['new', 'priceAsc', 'priceDesc', 'rating']).default('new'),
@@ -62,7 +64,7 @@ export function searchListings(state: IndexState, q: ListingsQuery, policy: UriP
 
   // Todo filtro salvo la categoría: sirve para contar las categorías disponibles.
   const base = Object.values(state.listings).filter((l) => {
-    if (l.metadataStatus !== 'ok') return false;
+    if (l.metadataStatus !== 'ok' && !(q.includePending && l.metadataStatus === 'pending')) return false;
     if (q.available && !l.available) return false;
     if (q.kind && l.kind !== q.kind) return false;
     if (q.payment && l.paymentId !== q.payment) return false;

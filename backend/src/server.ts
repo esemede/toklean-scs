@@ -55,7 +55,7 @@ export async function start(config: Config, log: (m: string) => void = console.l
   const client = createPublicClient({ chain, transport: http(config.RPC_URL) });
 
   const baseUrl = publicBaseUrl(config);
-  const policy: UriPolicy = { gateway: config.IPFS_GATEWAY, baseUrl, allowedHosts: config.ALLOWED_HOSTS };
+  const policy: UriPolicy = { gateway: config.IPFS_GATEWAY, fetchGateways: config.IPFS_GATEWAYS, baseUrl, allowedHosts: config.ALLOWED_HOSTS };
   const reader = viemChainReader(client, deployment);
   const store = createStore({ pinataJwt: config.PINATA_JWT, dataDir: config.DATA_DIR, baseUrl });
   if (!store.durable) log('AVISO: sin PINATA_JWT los archivos se guardan en disco local (sólo desarrollo)');

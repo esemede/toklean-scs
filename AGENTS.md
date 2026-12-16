@@ -1,5 +1,7 @@
 # AGENTS.md – ToKlean (contratos, backend del marketplace y despliegues)
 
+> **ACTUALIZACIÓN 2026-12-16:** el estado vigente (despliegue Sepolia, cuentas, roles, producción, pendientes) está en [`docs/GUIA-PROYECTO.md`](docs/GUIA-PROYECTO.md). Donde este archivo la contradiga (direcciones, cuentas, token de Cloudflare), manda esa guía.
+
 Guía para agentes y colaboradores. Describe el sistema completo, dónde vive cada pieza, cómo se prueba y cómo se
 despliega. El frontend tiene su propia guía en `../toklean-front/AGENTS.md`.
 
@@ -39,7 +41,7 @@ toklean-scs/                       contratos Solidity (Foundry) + backend TypeSc
 ├── src/                           contratos
 │   ├── *NFT.sol                   TreeNFT, RecyclingIdeaNFT, RecyclingBatchNFT, CircularProductNFT, CleanupActionNFT
 │   ├── common/                    ImpactNFTBase.sol, Types.sol
-│   ├── token/                     ToKleanToken (ERC-1155: TKN, REC, POR), TokenFaucet (sólo testnets)
+│   ├── token/                     ToKleanToken (ERC-1155: TKLN, REC, POR), TokenFaucet (sólo testnets)
 │   ├── staking/                   ToKleanStaking
 │   ├── governance/                ToKleanGovernance (DAO)
 │   ├── marketplace/               ToKleanMerchantRegistry, ToKleanCatalog, ToKleanMarketplace
@@ -115,12 +117,12 @@ como `hash + URI` (IPFS o Arweave).
 
 | Contrato | Qué hace |
 | --- | --- |
-| `ToKleanToken` (ERC-1155, 18 decimales) | id 1 **TKN** (utilidad y gobernanza, con tope), id 2 **REC** (recompensa quemable, sin tope), id 3 **POR** (Prueba de Reciclaje). Roles `MINTER`, `PAUSER`. |
-| `ToKleanStaking` | Stake de TKN que rinde REC a un APR lineal (12,5 % inicial, tope 50 %). `unstake` siempre disponible, incluso en pausa. |
-| `ToKleanGovernance` | DAO: voto con TKN en stake **un segundo antes** de crear la propuesta; quórum, timelock, aprobación del comité de compliance para propuestas de centros y fondos, pausa de emergencia del guardián (72 h, con 7 días entre pausas). |
-| `TokenFaucet` | 50 TKN por dirección cada 24 h. **Sólo testnets**: el constructor revierte en redes principales. |
+| `ToKleanToken` (ERC-1155, 18 decimales) | id 1 **TKLN** (utilidad y gobernanza, con tope; en los contratos desplegados la constante se llama `TKN` y no se renombra porque son inmutables), id 2 **REC** (recompensa quemable, sin tope), id 3 **POR** (Prueba de Reciclaje). Roles `MINTER`, `PAUSER`. |
+| `ToKleanStaking` | Stake de TKLN que rinde REC a un APR lineal (12,5 % inicial, tope 50 %). `unstake` siempre disponible, incluso en pausa. |
+| `ToKleanGovernance` | DAO: voto con TKLN en stake **un segundo antes** de crear la propuesta; quórum, timelock, aprobación del comité de compliance para propuestas de centros y fondos, pausa de emergencia del guardián (72 h, con 7 días entre pausas). |
+| `TokenFaucet` | 50 TKLN por dirección cada 24 h. **Sólo testnets**: el constructor revierte en redes principales. |
 
-Límites conocidos: el poder de voto es el TKN en stake (los ERC-721 no guardan historial de saldos, así que votar con
+Límites conocidos: el poder de voto es el TKLN en stake (los ERC-721 no guardan historial de saldos, así que votar con
 ellos permitiría doble voto); no hay delegación; el admin puede pausar el token, que bloquea transferencias, emisión y
 quema.
 
@@ -132,7 +134,7 @@ Tres contratos, cada uno < 10 KB (ver la nota de gas en §5). Los textos no se g
 | Contrato | Qué hace |
 | --- | --- |
 | `ToKleanMerchantRegistry` | Postulación, aprobación por compliance (`MERCHANT_ADMIN_ROLE`), suspensión y reputación (ventas y valoraciones 1-5 de compras reales). Rol `MARKETPLACE_ROLE` para el marketplace. |
-| `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKN/REC). Puede vincular un `CircularProductNFT` certificado: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta. Aquí vive la pausa. |
+| `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKLN/REC). Puede vincular un `CircularProductNFT` certificado: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta. Aquí vive la pausa. |
 | `ToKleanMarketplace` | Pedidos con escrow: Pagada → Enviada → Completada. Confirmación del comprador; si vence, cualquiera libera. Si el vendedor no envía a tiempo, el comprador se reembolsa solo. Disputas con árbitro (si nadie resuelve, el comprador recupera todo). Pagos *pull* (`withdraw`), comisión 2 %, POR al comprador de un producto limpio, `maxUnitPrice` contra front-running. |
 
 **Garantías:** ninguna cuenta que rechace tokens puede bloquear un pedido o una resolución; una venta nunca queda
@@ -212,6 +214,7 @@ Plantilla completa en `backend/.env.example`.
 | `CHAIN_ID`, `DEPLOYMENTS_FILE` | Sí (Node) | Red y ruta a `deployments/<chainId>.json` |
 | `PINATA_JWT` | Producción | Subidas a IPFS. Sin él, en Node se guarda en `DATA_DIR` (sólo desarrollo); en Workers las subidas fallan |
 | `IPFS_GATEWAY` | No | Gateway para leer archivos (`https://gateway.pinata.cloud/ipfs/`) |
+| `IPFS_GATEWAYS` | No | Gateways (coma, en orden) para **descargar metadata**, con 10 s por gateway; sin definir se usa solo `IPFS_GATEWAY`, que además es el de las URLs de imágenes. Lección: un listing quedó ~1 día en `pending` porque el único gateway (Pinata público) tardó en servir un CID nuevo. Usa gateways públicos sin credenciales; ojo con el límite de subrequests del plan gratuito (cada gateway fallido cuenta). `GET /v1/listings?includePending=1` incluye los `pending` (con `processing: true`); por defecto se siguen ocultando |
 | `CORS_ORIGINS` | Sí en producción | Orígenes del frontend, separados por coma. `*` sólo en desarrollo |
 | `ALLOWED_HOSTS` | No | Hosts https extra de los que se aceptan imágenes y metadata |
 | `CONFIRMATIONS` | No (2) | Bloques de confirmación antes de indexar |
@@ -378,6 +381,7 @@ siguientes redespliegues.
   **Si hay que reindexar desde cero, usa un RPC con historial de logs (Alchemy o Infura) como secreto `RPC_URL`, o
   repite esa verificación antes de adelantar un bloque inicial.** Adelantarlo sin verificar descarta comercios y
   pedidos antiguos sin avisar.
+- **Bloque inicial del índice del marketplace.** `MARKETPLACE_START_BLOCK` debe quedar a menos de ~8.000 bloques de la cabeza **en el momento de desplegar el Worker**: con el RPC público, rangos más viejos fallan (`pruned history`) y el índice se atasca sin errores visibles (`lastBlock` de la fila `meta.state` deja de avanzar). Pasó en el redespliegue del 2026-12-15: el valor se calculó cinco días antes y quedó ~37.000 bloques atrás.
 - **`/health` por instancia.** `ready` y `head` viven en la memoria de cada instancia del Worker; la que atiende
   `/health` suele no haber sincronizado y muestra `ready: false` y `head: 0` aunque el índice en D1 esté al día
   (`lastBlock` sí avanza). No lo usa el frontend.
@@ -400,6 +404,15 @@ una pasada: el 60-75 % de los intentos sobre historial viejo falla) y confirma q
 Al cambiar `LOGS_ADDRESSES` (por ejemplo, tras redesplegar contratos) hay que fijar también un `LOGS_START_BLOCK` nuevo:
 los logs de contratos anteriores quedan en la tabla `logs` y se siguen sirviendo por dirección, pero no se indexa su
 historial.
+
+#### Fase comunidad (RuleBook e ImpactLedger)
+
+Con `RULE_BOOK`, `IMPACT_LEDGER` y `COMMUNITY_START_BLOCK` (más ambas direcciones en `LOGS_ADDRESSES`) el Worker sirve
+`/v1/community/{rules,points/:address,ranking,attestations,alerts}` y escribe líneas `ALERT ...` en los logs del cron para
+`RulesPublished`, `ChallengesReset`, `Pardoned`, `RoleGranted` y `RoleRevoked`. Reglas vigentes y puntos se leen del
+contrato; ranking, atestaciones y alertas salen de los logs indexados. El índice sólo avanza hacia delante: para traer el
+historial de estos contratos hay que rebobinar el cursor una vez (`UPDATE meta SET value='{"lastBlock":12344702}' WHERE
+key='logs'`, idempotente) y sólo si la cabeza está a <8.000 bloques de ese valor con el RPC público. Desplegar con `--keep-vars`.
 
 ### 5.3 Alternativa Node / Docker
 
@@ -440,3 +453,9 @@ Corrige estos puntos al tocar la sección correspondiente:
   medirlas antes de cambiar el multiplicador.
 - `backend/wrangler.toml` tiene un `database_id` de marcador de posición hasta el primer `pnpm worker:release`, que lo
   reemplaza por el id real (haz commit de ese cambio).
+
+## Equipo de agentes
+
+El proyecto se trabaja con un equipo de diez agentes de Claude Code (`.claude/agents/`): `orquestador`, `wallets`, `contratos`, `backend`, `frontend`, `qa`,
+`deploys`, `ciberseguridad`, `contador` y `cumplimiento`. Cada uno tiene su rol, límites y contexto común. Guía, puertas de calidad y cómo invocarlos:
+[`.claude/TEAM.md`](.claude/TEAM.md). Roles on-chain y custodia de secretos por entorno: `toklean-scs/docs/WALLETS.md`.

@@ -1,5 +1,7 @@
 # CONTEXT.md – Traspaso completo de ToKlean (contratos + backend + infraestructura)
 
+> **ACTUALIZACIÓN 2026-12-16:** el estado vigente (despliegue Sepolia, cuentas, roles, producción, pendientes) está en [`docs/GUIA-PROYECTO.md`](docs/GUIA-PROYECTO.md). Donde este archivo la contradiga (direcciones, cuentas, token de Cloudflare), manda esa guía.
+
 > **Para quién:** otra sesión de Claude (o una persona) que retoma el proyecto sin haber visto la conversación anterior.
 > **Estado documentado:** 2026-11-07, `main` de `toklean-scs` en `e8e3707`, `main` de `toklean-front` en `830f428`.
 > **Cómo leerlo:** `AGENTS.md` explica *cómo está construido* el sistema (arquitectura, API, variables). Este archivo
@@ -15,7 +17,7 @@
 
 **ToKlean** es una plataforma Web3 de economía circular: NFT que trazan acciones ambientales (árboles, ideas de
 reciclaje, lotes de material, productos fabricados con material reciclado, jornadas de limpieza), una economía con
-token (TKN/REC/POR, staking, DAO, faucet de testnet) y un **marketplace sostenible** con escrow entre comercios
+token (TKLN/REC/POR, staking, DAO, faucet de testnet) y un **marketplace sostenible** con escrow entre comercios
 aprobados y compradores. Todo está desplegado en la testnet **Ethereum Sepolia (11155111)**; el sitio público es
 `https://toklean.cl` (Cloudflare Pages) y el backend del marketplace es un Cloudflare Worker.
 
@@ -179,7 +181,7 @@ Principios de diseño que **no** debes romper sin pensarlo:
 | `setRates / setTreasury / setWindows` | `PARAMETERS_ROLE` | Tope `MAX_FEE_BPS` 10 %, `MAX_POR_BPS` 50 % |
 
 **Catálogo:** `createListing(kind, paymentId, price (uint128), stock, metadataURI, hasProduct, productTokenId)` (kind =
-Producto/Servicio; `paymentId` = TKN id 1 o REC id 2), `setListingPaused`, `closeListing`, `finish` (sólo el marketplace),
+Producto/Servicio; `paymentId` = TKLN id 1 o REC id 2), `setListingPaused`, `closeListing`, `finish` (sólo el marketplace),
 `setAcceptedPayment`, `pause/unpause` (PAUSER_ROLE). Un producto vinculado debe ser un `CircularProductNFT`
 **certificado**: queda en custodia del catálogo y viaja al comprador al cerrarse la venta; si la certificación se
 revoca, la publicación deja de estar disponible.
@@ -203,7 +205,7 @@ desplegar** en Sepolia. **Los contratos desplegados son inmutables: no se editan
 ### 5.3 Economía y NFT de impacto
 Ver `AGENTS.md` §2.1 y §2.2. Roles de los NFT: `VERIFIER_ROLE`, `COLLECTOR_ROLE`, `COLLECTION_CENTER_ROLE`,
 `RECYCLER_ROLE`, `MANUFACTURER_ROLE`, `HAZARDOUS_HANDLER_ROLE`, `CONSUMER_ROLE` (sólo `CircularProductNFT`),
-`ORGANIZER_ROLE`. Gobernanza: voto = TKN en stake un segundo antes de crear la propuesta; sin delegación; las
+`ORGANIZER_ROLE`. Gobernanza: voto = TKLN en stake un segundo antes de crear la propuesta; sin delegación; las
 propuestas de centros y fondos requieren aprobación de compliance.
 
 ### 5.4 Tests y herramientas
@@ -402,7 +404,7 @@ CLOUDFLARE_ACCOUNT_ID=aa2525a8aadbdfdcf033b5ecc5ca3141 pnpm worker:release --kee
 Requiere `CLOUDFLARE_API_TOKEN` (o `wrangler login`). **Pide permiso explícito al usuario antes de desplegar a producción.**
 
 ### 11.4 Probar el marketplace a mano en `toklean.cl` (con wallet en Sepolia)
-1. `/faucet` → reclamar TKN. 2. `/marketplace/sell` → postular como comercio (firma + tx; sube el perfil a Pinata por el
+1. `/faucet` → reclamar TKLN. 2. `/marketplace/sell` → postular como comercio (firma + tx; sube el perfil a Pinata por el
 Worker). 3. Con la wallet admin (`0x4833…6360`), aprobar el comercio en la cola de revisión. 4. Publicar un producto con
 foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confirmar, valorar, retirar).
 **Nadie lo ha hecho todavía en Sepolia.**
@@ -447,7 +449,7 @@ foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confi
 8. `whitepaper` (`/whitepaper`) conserva un texto que habla de un juego ("Recycling War") y un oráculo que no existen:
    decidir qué es visión y qué es realidad.
 9. Los factores de CO₂ de reciclaje son aproximados y requieren revisión técnica/DAO.
-10. El poder de voto es sólo TKN en stake (sin delegación): decisión de diseño documentada.
+10. El poder de voto es sólo TKLN en stake (sin delegación): decisión de diseño documentada.
 
 **Técnica**
 11. `/health`: `ready` y `head` son por instancia del Worker (a menudo `false`/`0` aunque el índice esté al día); para
@@ -481,7 +483,7 @@ foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confi
 
 ## 15. Glosario
 
-- **TKN** (id 1 del ERC-1155): token de utilidad y gobernanza, con tope. **REC** (id 2): recompensa quemable, sin tope.
+- **TKLN** (id 1 del ERC-1155): token de utilidad y gobernanza, con tope. **REC** (id 2): recompensa quemable, sin tope.
   **POR** (id 3): *Prueba de Reciclaje*, que recibe quien compra un producto limpio.
 - **Producto limpio:** `CircularProductNFT` certificado (criterios on-chain de contenido reciclado, energía renovable y
   CO₂e por kg, más firma de un auditor).
@@ -489,3 +491,31 @@ foto (`/v1/media`). 5. Comprar con otra cuenta y recorrer pedidos (enviar, confi
 - **Keeper:** proceso opcional que ejecuta acciones permissionless (liberar, retirar) por cuenta de otros.
 - **Pulling vs pushing:** *pull payments* = el beneficiario (o cualquiera, en su nombre) retira; el contrato no empuja fondos.
 - **RAEE / REP:** residuos de aparatos eléctricos y electrónicos / Responsabilidad Extendida del Productor (Ley 20.920, Chile).
+
+## Producto v2 y producto vivo (contratos listos, sin desplegar)
+
+- `src/CircularProductNFT.sol` v2: `manufacture(to, name, massGrams, inputs, energy[], data, idea)`; la energía se declara por tipo
+  (`EnergyType`: Renewable, Grid, Diesel, Gasoline, Wood, Other) y `EnergyFactors` calcula CO2e y % renovable. Nombre, informe, lotes y
+  energía se emiten como eventos (`ProductManufactured`, `MaterialUsed`, `EnergyUsed`); no hay `getInputs` ni `tokenURI` on-chain.
+  `certify(id, false, ...)` rechaza (Declarado) o revoca (Certificado). Pesa ~9,95 KB: en Sepolia (~1.542 gas/byte medido) despliega con
+  ~16,54 M de gas, margen 1,4 % bajo el tope de 16,78 M. Re-medir antes de desplegar (`eth_estimateGas` del initcode real).
+- `src/product/EnergyFactors.sol`: factores iniciales de memoria (30/480/850/1000/400/800 gCO2e/kWh); revisar fuentes.
+- `src/marketplace/LivingProduct.sol`: reclamo con firma de la llave del QR (incluye la cuenta que reclama); 90/10; cuota del productor bloqueada.
+- `ToKleanCatalog.setLiving` (una sola vez): al vender, el pasaporte va a `LivingProduct` y no al comprador.
+- Scripts: `DeployProductV2`, `DeployLiving`, `DeployMarketplace` (lee `.LivingProduct`); multiplicadores de gas en el `Makefile`
+  (695 / 720 / 710). Foundry no está en el entorno de Claude Code: bajar `forge` y `solc` requiere permisos explícitos.
+
+## Direcciones vigentes (despliegue del 2026-12-05)
+
+**Contratos en Sepolia** (`deployments/11155111.json`; despliegue completo del 2026-12-05, antes: ver historial de git).
+Reutilizados: TreeNFT `0x38253411B52cE8648e1B8E3478E0159BBa7Dc05c`, RecyclingIdeaNFT `0x1749f719acf82425B14e507513157D1D161Ca1b1`, RecyclingBatchNFT `0xb6A3Cf654A910337030A4D8CE143900e01B0C228`,
+CleanupActionNFT `0xa7A5248CF4045F19fdBDD04013d15F9affEA4832`. Nuevos: ToKleanToken (ticker **TKLN**; la constante del contrato se llama `TKN`) `0xd0489bB3E799d8a25cDAe77D415b6e140FbA4544`,
+ToKleanStaking `0x07566772769430fB57385223E88b26c33c8A8061`, ToKleanGovernance `0xf1DE828b6EaAab0c63B42009c59f6C25040ea141`, TokenFaucet `0xC94430023dBB61acF214768D0e338D6e3A83Bb7c`,
+EnergyFactors `0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237`, CircularProductNFT v2 `0x8508E342a8A8931F12DfEbE31748489d603279Ca`, LivingProduct `0x4c639e4EEb96384413C2E92b03976772F4cE7221`,
+ToKleanMerchantRegistry `0xdD6ab952c8536Dc82fFc69E3CE07702a9149b545`, ToKleanCatalog `0x601294F0Da9f408AFe39Fc339ABD896559Cc6087`, ToKleanMarketplace `0xA5F1e833F4a511D19B5055eB0ba20f7b58dA6b4c`.
+Admin final y tesorería: `0x48332BEf71a2f41E7EAf4d1d57891828633A6360`. Comité `0x210a91920F4F938E917022D79F4703011235827A`, árbitro `0xE44Dc74EF5Ed5C55471500C36fFd9A6B047EF59F`, fabricante `0xf30a2092546Fb315fB4d2CE5094db5558770D73C`, auditor `0xdBfAC9D0d51bae7148fc6E36AbC32ae80e6cFBc2`
+(cuentas de testnet de los agentes; claves solo en la sesión del agente; ver `toklean-scs/docs/WALLETS.md`).
+Bloques de inicio: impacto 11841856, economía/marketplace/producto v2 12275972.
+Comisión del marketplace 2 %, POR 10 %, ventanas de 7 d (envío), 14 d (confirmación) y 30 d (resolución).
+
+Las tablas de direcciones anteriores en este documento son **históricas**. Las 6 concesiones de roles de los lotes (`deployments/11155111.admin-actions.md`) las firma el admin.

@@ -43,6 +43,8 @@ export function toListingDto(l: ListingRecord, state: IndexState, policy: UriPol
     hasProduct: l.hasProduct,
     productTokenId: l.productTokenId ?? null,
     metadataStatus: l.metadataStatus,
+    /** `true` mientras la metadata aún se está descargando/verificando (el nombre, la imagen, etc. pueden ser null). */
+    processing: l.metadataStatus === 'pending',
     metadataURI: l.metadataURI ?? null,
     name: meta?.name ?? null,
     description: meta?.description ?? null,

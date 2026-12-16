@@ -73,7 +73,7 @@ describe('Indexer.sync', () => {
     expect(m.profileStatus).toBe('ok');
     expect(m.profile?.name).toBe('EcoTienda');
     const l = idx.state.listings[1]!;
-    expect(l).toMatchObject({ id: 1, status: 'active', kind: 'product', paymentSymbol: 'TKN', price: '10000000000000000000', available: true });
+    expect(l).toMatchObject({ id: 1, status: 'active', kind: 'product', paymentSymbol: 'TKLN', price: '10000000000000000000', available: true });
     expect(l.metadataStatus).toBe('ok');
     expect(l.metadata?.name).toBe('Banca de plástico reciclado');
     expect(idx.state.lastBlock).toBe(100);
@@ -174,7 +174,7 @@ describe('order handling', () => {
     await idx.init();
     await idx.sync();
 
-    expect(idx.state.orders[1]).toMatchObject({ status: 'completed', paymentSymbol: 'TKN', amount: '10000000000000000000' });
+    expect(idx.state.orders[1]).toMatchObject({ status: 'completed', paymentSymbol: 'TKLN', amount: '10000000000000000000' });
     expect(idx.state.pendingWithdrawals.map((a) => a.toLowerCase()).sort()).toEqual([BUYER.toLowerCase(), SELLER.toLowerCase()].sort());
 
     chain.head = 130n;

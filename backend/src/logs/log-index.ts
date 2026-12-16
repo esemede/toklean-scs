@@ -15,6 +15,8 @@ export interface LogIndexOptions {
   chunkBlocks?: number;
   maxChunksPerRun?: number;
   log?: (m: string) => void;
+  /** Se llama con los logs de cada tramo recién leído (p. ej. para alertas). Un fallo aquí no detiene el índice. */
+  onNewLogs?: (logs: RawLog[]) => void;
 }
 
 export interface LogSyncResult {
@@ -50,6 +52,13 @@ export class LogIndex implements LogsSource {
       const to = Math.min(target, from + this.chunk - 1);
       const logs = await this.o.reader.getLogs(BigInt(from), BigInt(to));
       await this.o.store.append(logs, to);
+      if (logs.length > 0) {
+        try {
+          this.o.onNewLogs?.(logs);
+        } catch (e) {
+          this.o.log?.(`logs: onNewLogs falló (${e instanceof Error ? e.message : String(e)})`);
+        }
+      }
       total += logs.length;
       chunks++;
       from = to + 1;

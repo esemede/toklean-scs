@@ -51,7 +51,7 @@ function listing(id: number, over: Partial<ListingRecord> & { name?: string; cat
     kind: 'product',
     status: 'active',
     paymentId: 1,
-    paymentSymbol: 'TKN',
+    paymentSymbol: 'TKLN',
     price: parseEther('10').toString(),
     stock: 3,
     openOrders: 0,
@@ -129,7 +129,7 @@ describe('GET /v1/listings', () => {
     expect(data.total).toBe(4);
     expect(data.nextCursor).toBeNull();
     const first = data.items[3];
-    expect(first).toMatchObject({ name: 'Banca de plástico reciclado', cleanVerified: true, paymentSymbol: 'TKN', imageUrl: `https://gw.test/ipfs/${CID}` });
+    expect(first).toMatchObject({ name: 'Banca de plástico reciclado', cleanVerified: true, paymentSymbol: 'TKLN', imageUrl: `https://gw.test/ipfs/${CID}` });
     expect(first.seller).toMatchObject({ name: 'EcoTienda', ratingAvg: 4.5, completedSales: 7 });
   });
 
@@ -188,11 +188,27 @@ describe('GET /v1/listings', () => {
   });
 });
 
+describe('includePending', () => {
+  beforeEach(seedCatalog);
+
+  it('hides pending listings by default and shows them, flagged, with includePending=1', async () => {
+    const def = await body(await get('/v1/listings?limit=50'));
+    expect(def.items.map((i: any) => i.id)).not.toContain(6);
+    const inc = await body(await get('/v1/listings?limit=50&includePending=1'));
+    const item = inc.items.find((i: any) => i.id === 6);
+    expect(item).toMatchObject({ processing: true, metadataStatus: 'pending', name: null });
+    expect(inc.items.filter((i: any) => i.id !== 6).every((i: any) => i.processing === false)).toBe(true);
+    expect((await get('/v1/listings?includePending=maybe')).status).toBe(400);
+  });
+});
+
 describe('detail endpoints', () => {
   beforeEach(seedCatalog);
 
   it('returns one listing, any status, and 404 for unknown ids', async () => {
-    expect((await body(await get('/v1/listings/6'))).metadataStatus).toBe('pending');
+    const pending = await body(await get('/v1/listings/6'));
+    expect(pending.metadataStatus).toBe('pending');
+    expect(pending.processing).toBe(true);
     expect((await get('/v1/listings/99')).status).toBe(404);
     expect((await get('/v1/listings/abc')).status).toBe(404);
   });
@@ -229,7 +245,7 @@ describe('detail endpoints', () => {
   });
 
   it('serves orders by buyer or seller with the listing summary, and requires a filter', async () => {
-    const order: OrderRecord = { id: 1, listingId: 1, buyer: BUYER, seller: SELLER, amount: '1', qty: 1, feeBps: 200, porBps: 0, paymentId: 1, paymentSymbol: 'TKN', status: 'shipped', rated: false, deadline: NOW + 100 };
+    const order: OrderRecord = { id: 1, listingId: 1, buyer: BUYER, seller: SELLER, amount: '1', qty: 1, feeBps: 200, porBps: 0, paymentId: 1, paymentSymbol: 'TKLN', status: 'shipped', rated: false, deadline: NOW + 100 };
     indexer.state.orders[1] = order;
     indexer.state.orders[2] = { ...order, id: 2, buyer: ADDR(55), status: 'paid' };
     const mine = await body(await get(`/v1/orders?buyer=${BUYER}`));
@@ -249,15 +265,15 @@ describe('detail endpoints', () => {
   });
 
   it('aggregates stats and exposes health and config', async () => {
-    indexer.state.orders[1] = { id: 1, listingId: 1, buyer: BUYER, seller: SELLER, amount: '3000', qty: 1, feeBps: 0, porBps: 0, paymentId: 1, paymentSymbol: 'TKN', status: 'completed', rated: false, deadline: 0 };
+    indexer.state.orders[1] = { id: 1, listingId: 1, buyer: BUYER, seller: SELLER, amount: '3000', qty: 1, feeBps: 0, porBps: 0, paymentId: 1, paymentSymbol: 'TKLN', status: 'completed', rated: false, deadline: 0 };
     indexer.state.orders[2] = { ...indexer.state.orders[1]!, id: 2, amount: '500' };
     const stats = await body(await get('/v1/stats'));
-    expect(stats).toMatchObject({ merchants: 2, listings: 6, availableListings: 5, cleanVerifiedListings: 1, completedOrders: 2, volume: { TKN: '3500' } });
+    expect(stats).toMatchObject({ merchants: 2, listings: 6, availableListings: 5, cleanVerifiedListings: 1, completedOrders: 2, volume: { TKLN: '3500' } });
     const health = await body(await get('/health'));
     expect(health).toMatchObject({ ok: true, lagBlocks: 10, lastBlock: 90, head: 100, ready: false });
     const cfg = await body(await get('/v1/config'));
     expect(cfg.contracts.marketplace).toBe(DEPLOYMENT.ToKleanMarketplace);
-    expect(cfg.paymentTokens).toEqual({ 1: 'TKN', 2: 'REC', 3: 'POR' });
+    expect(cfg.paymentTokens).toEqual({ 1: 'TKLN', 2: 'REC', 3: 'POR' });
   });
 });
 

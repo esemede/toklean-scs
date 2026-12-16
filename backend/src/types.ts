@@ -4,7 +4,7 @@ import type { ListingMetadata, MerchantProfile } from './metadata/schema.ts';
 /** Todo número que pueda superar 2^53 (wei, ids de NFT) viaja como string decimal. */
 export type WeiString = string;
 
-export const PAYMENT_SYMBOLS = { 1: 'TKN', 2: 'REC', 3: 'POR' } as const;
+export const PAYMENT_SYMBOLS = { 1: 'TKLN', 2: 'REC', 3: 'POR' } as const;
 export type PaymentId = keyof typeof PAYMENT_SYMBOLS;
 
 export const MERCHANT_STATUS = ['none', 'pending', 'approved', 'rejected', 'suspended'] as const;

@@ -11,6 +11,10 @@ const schema = z.object({
   ToKleanCatalog: address,
   ToKleanMarketplace: address,
   marketplaceStartBlock: z.number().int().min(0),
+  // Fase comunidad (opcionales: los despliegues anteriores no las tienen).
+  RuleBook: address.optional(),
+  ImpactLedger: address.optional(),
+  communityStartBlock: z.number().int().min(0).optional(),
 });
 
 export type Deployment = z.infer<typeof schema>;

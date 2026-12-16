@@ -1,5 +1,5 @@
 import { concatBytes } from '../bytes.ts';
-import { resolveUri, type UriPolicy } from './uri.ts';
+import { resolveFetchUrls, type UriPolicy } from './uri.ts';
 
 export class MetadataFetchError extends Error {
   constructor(
@@ -22,14 +22,12 @@ export interface FetcherOptions {
 export type JsonFetcher = (uri: string) => Promise<unknown>;
 
 /** Descarga un JSON respetando la política de URIs, un tope de tamaño y un tiempo máximo. */
-export function createJsonFetcher({ policy, fetchImpl = fetch, timeoutMs = 8_000, maxBytes = 64 * 1024 }: FetcherOptions): JsonFetcher {
-  return async (uri) => {
-    const resolved = resolveUri(uri, policy);
-    if (!resolved) throw new MetadataFetchError(`URI no permitida: ${uri.slice(0, 80)}`, true);
-
+export function createJsonFetcher({ policy, fetchImpl = fetch, timeoutMs = 10_000, maxBytes = 64 * 1024 }: FetcherOptions): JsonFetcher {
+  /** Descarga una URL concreta (un gateway). */
+  const fetchOne = async (url: string): Promise<unknown> => {
     let res: Response;
     try {
-      res = await fetchImpl(resolved.url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual', headers: { accept: 'application/json' } });
+      res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual', headers: { accept: 'application/json' } });
     } catch (e) {
       throw new MetadataFetchError(`no se pudo descargar: ${(e as Error).message}`, false);
     }
@@ -62,5 +60,23 @@ export function createJsonFetcher({ policy, fetchImpl = fetch, timeoutMs = 8_000
     } catch {
       throw new MetadataFetchError('no es JSON válido', true);
     }
+  };
+
+  return async (uri) => {
+    const urls = resolveFetchUrls(uri, policy);
+    if (!urls.length) throw new MetadataFetchError(`URI no permitida: ${uri.slice(0, 80)}`, true);
+    // Gateways en secuencia (timeout corto por cada uno). Es permanente sólo si todos fallaron de forma permanente:
+    // un gateway lento, caído o que redirige no debe condenar al listado.
+    const errors: MetadataFetchError[] = [];
+    for (const url of urls) {
+      try {
+        return await fetchOne(url);
+      } catch (e) {
+        errors.push(e instanceof MetadataFetchError ? e : new MetadataFetchError(`no se pudo descargar: ${(e as Error).message}`, false));
+      }
+    }
+    const last = errors[errors.length - 1]!;
+    if (errors.length === 1) throw last;
+    throw new MetadataFetchError(`${errors.length} gateways fallaron; último: ${last.message}`, errors.every((e) => e.permanent));
   };
 }
