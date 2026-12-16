@@ -156,6 +156,28 @@ Hosts permitidos agregados: `ethereum-sepolia-rpc.publicnode.com`, `api.cloudfla
 6. Gobernanza v2, sistema de plugins (PluginRegistry, SDK, conector InvenTree/inventario propio), presupuesto REC por época (`contador` propone; tú apruebas; luego `MINTER_ROLE` al ImpactLedger).
 7. Administración: cambiar rama por defecto de `toklean-scs` a `main`; **revocar token de Cloudflare**.
 
+## 11b. CI/CD y secretos de GitHub (backend)
+
+| Workflow | Cuándo | Qué hace |
+|---|---|---|
+| `test.yml` (ci contratos + backend) | push a `main`, PR | forge fmt/build/test; `pnpm check`; ABIs al día; `pnpm check:alignment`; `worker:release --dry-run`; e2e |
+| `deploy-worker.yml` | **manual** (Actions > deploy-worker > Run workflow, sobre `main`) | job `test` y luego `deploy` (entorno `production`): alineación, `wrangler deploy --keep-vars`, humo `/v1/config`+`/v1/stats`+`/v1/community/rules` |
+
+**Secretos que debes crear tú** (Settings > Environments > `production` > Environment secrets de `esemede/toklean-scs`; nunca por el chat):
+
+| Secreto | Obligatorio | Detalle |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | sí | Token **dedicado a CI**, permisos mínimos: Workers Scripts:Edit, D1:Edit (+ Account Settings:Read). **Distinto** del token amplio de sesión |
+| `CLOUDFLARE_ACCOUNT_ID` | sí | Id de la cuenta (ver `CONTEXT.md`) |
+| `RPC_URL` | sí | RPC https de Sepolia |
+| `PINATA_JWT` | recomendado | Solo `pinFileToIPFS`; sin él fallan las subidas |
+| `KEEPER_PRIVATE_KEY` | no | Sin él el keeper queda apagado |
+
+Antes de lanzar el workflow: si cambió un contrato, actualizar `wrangler.toml` (direcciones, `LOGS_ADDRESSES`, start blocks) y
+`deployments/`; `pnpm check:alignment` lo exige. Frontend: su CI no lee este repo; al cambiar `deployments/11155111.json` copia
+el archivo a `toklean-front/src/config/deployments/` **y** a `11155111.expected.json`. Nota: `MARKETPLACE_START_BLOCK` del Worker
+puede estar adelantado respecto a `deployments` a propósito (el check solo exige que no sea anterior).
+
 ## 12. Cómo mantener este archivo
 
 Lo actualiza el agente `orquestador` tras cada despliegue o cambio de roles: nuevas direcciones (desde `deployments/*.json`), estado (§6) y pendientes (§11). Antes de editar secretos o direcciones, **medir en la cadena**, no suponer.

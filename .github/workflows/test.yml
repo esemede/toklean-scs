@@ -1,8 +1,14 @@
-name: contracts
+name: ci (contratos + backend)
 
+# Sólo en main y en PR: un push a una rama con PR abierto ya lo cubre el evento pull_request (antes se ejecutaba doble).
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -45,5 +51,11 @@ jobs:
           forge build --root .. >/dev/null
           pnpm abis
           git diff --exit-code src/generated/abis.ts
+      - name: wrangler.toml matches deployments (and ABIs match out/)
+        run: pnpm check:alignment
+      - name: Worker compiles (wrangler dry-run, no credentials)
+        run: pnpm worker:release --dry-run
+        env:
+          WRANGLER_SEND_METRICS: "false"
       - name: End-to-end (anvil + deploy scripts + backend)
         run: pnpm test:e2e
