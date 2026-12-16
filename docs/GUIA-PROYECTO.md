@@ -42,7 +42,7 @@ Directorio temporal de la sesión (efímero): `/tmp/claude-0/s/350965126798/scra
 | Servicio | Dato |
 |---|---|
 | Sitio | https://toklean.cl y https://www.toklean.cl (Cloudflare Pages, proyecto `toklean-front`, también `toklean-front.pages.dev`) |
-| Worker / API | `toklean-marketplace` → https://toklean-marketplace.esemedev.workers.dev (cron cada minuto; última versión desplegada `04f61958`) |
+| Worker / API | `toklean-marketplace` → https://toklean-marketplace.esemedev.workers.dev (cron cada minuto; última versión desplegada `c50e4e0f`) |
 | Cuenta Cloudflare | ID `aa2525a8aadbdfdcf033b5ecc5ca3141`; subdominio workers.dev `esemedev`. Otros Workers de la cuenta **no son de este proyecto: no tocar** |
 | Base D1 | `toklean-marketplace`, id `2717d782-838e-4bfd-882e-603dbb6e18dc` (tablas `meta`, `merchants`, `listings`, `orders`, `logs`; estado en JSON) |
 | RPC | `https://ethereum-sepolia-rpc.publicnode.com` (gratis; **poda logs de más de ~10.000 bloques**) |
@@ -106,7 +106,7 @@ Saldos aproximados de cuentas de agentes: ~0,004 ETH cada una (alcanza para repe
 | Pasaporte v2 + LivingProduct (QR 90/10) | Desplegado; flujo lote→pasaporte→certificación probado en Sepolia (11 pasos OK) |
 | Comunidad (RuleBook/ImpactLedger) | Contratos desplegados con emisión apagada; Worker y página `/comunidad` en producción |
 | Frontend | `main` = `3a9e94d` (PR #25), Pages OK |
-| Backend en rama | `069cbf5` (gateways IPFS de respaldo, `includePending`) **commiteado, NO desplegado** |
+| Backend | gateways IPFS de respaldo (Pinata primero, 10 s) + `includePending`; desplegado (Worker `c50e4e0f`) |
 | Factores de energía | Propuesta Renewable=40, Grid=240 en `docs/FACTORES-ENERGIA.md`; **sin firmar**, serie SEN leída de una captura, falta confirmar con la API de la CNE |
 
 ## 7. Secretos y credenciales: **dónde viven** (nunca los valores)

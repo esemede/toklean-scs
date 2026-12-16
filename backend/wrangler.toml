@@ -38,12 +38,12 @@ CORS_ORIGINS = "https://toklean.cl,https://www.toklean.cl,https://toklean-front.
 ALLOWED_HOSTS = ""
 IPFS_GATEWAY = "https://gateway.pinata.cloud/ipfs/"
 # Respaldo para DESCARGAR metadata (en orden, 4 s por gateway). Sin credenciales. IPFS_GATEWAY sigue siendo el de las URLs de imágenes.
-IPFS_GATEWAYS = "https://ipfs.io/ipfs/,https://dweb.link/ipfs/,https://gateway.pinata.cloud/ipfs/"
+IPFS_GATEWAYS = "https://gateway.pinata.cloud/ipfs/,https://ipfs.io/ipfs/,https://dweb.link/ipfs/"
 CONFIRMATIONS = "2"
 UPLOADS_PER_HOUR = "60"
 # Límites por ejecución del cron (plan gratuito: pocas subrequests por invocación).
 MAX_CHUNKS_PER_RUN = "5"
-MAX_ENRICH_PER_RUN = "20"
+MAX_ENRICH_PER_RUN = "8"
 # Índice de logs crudos para el frontend (GET /v1/logs). Los RPC públicos podan el historial de hace más de ~1,5 días y
 # un navegador no puede leerlo de forma fiable; el Worker guarda los logs que ve cada minuto y los sirve desde D1.
 # LOGS_ADDRESSES: los 4 NFT de impacto reutilizados + el pasaporte v2 y LivingProduct (despliegue del 2026-12-05): los contratos cuyos logs lee el frontend.

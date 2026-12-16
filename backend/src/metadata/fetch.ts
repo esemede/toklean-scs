@@ -22,7 +22,7 @@ export interface FetcherOptions {
 export type JsonFetcher = (uri: string) => Promise<unknown>;
 
 /** Descarga un JSON respetando la política de URIs, un tope de tamaño y un tiempo máximo. */
-export function createJsonFetcher({ policy, fetchImpl = fetch, timeoutMs = 4_000, maxBytes = 64 * 1024 }: FetcherOptions): JsonFetcher {
+export function createJsonFetcher({ policy, fetchImpl = fetch, timeoutMs = 10_000, maxBytes = 64 * 1024 }: FetcherOptions): JsonFetcher {
   /** Descarga una URL concreta (un gateway). */
   const fetchOne = async (url: string): Promise<unknown> => {
     let res: Response;
