@@ -188,11 +188,27 @@ describe('GET /v1/listings', () => {
   });
 });
 
+describe('includePending', () => {
+  beforeEach(seedCatalog);
+
+  it('hides pending listings by default and shows them, flagged, with includePending=1', async () => {
+    const def = await body(await get('/v1/listings?limit=50'));
+    expect(def.items.map((i: any) => i.id)).not.toContain(6);
+    const inc = await body(await get('/v1/listings?limit=50&includePending=1'));
+    const item = inc.items.find((i: any) => i.id === 6);
+    expect(item).toMatchObject({ processing: true, metadataStatus: 'pending', name: null });
+    expect(inc.items.filter((i: any) => i.id !== 6).every((i: any) => i.processing === false)).toBe(true);
+    expect((await get('/v1/listings?includePending=maybe')).status).toBe(400);
+  });
+});
+
 describe('detail endpoints', () => {
   beforeEach(seedCatalog);
 
   it('returns one listing, any status, and 404 for unknown ids', async () => {
-    expect((await body(await get('/v1/listings/6'))).metadataStatus).toBe('pending');
+    const pending = await body(await get('/v1/listings/6'));
+    expect(pending.metadataStatus).toBe('pending');
+    expect(pending.processing).toBe(true);
     expect((await get('/v1/listings/99')).status).toBe(404);
     expect((await get('/v1/listings/abc')).status).toBe(404);
   });

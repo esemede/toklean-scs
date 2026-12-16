@@ -37,6 +37,8 @@ COMMUNITY_START_BLOCK = "12344703"
 CORS_ORIGINS = "https://toklean.cl,https://www.toklean.cl,https://toklean-front.pages.dev"
 ALLOWED_HOSTS = ""
 IPFS_GATEWAY = "https://gateway.pinata.cloud/ipfs/"
+# Respaldo para DESCARGAR metadata (en orden, 4 s por gateway). Sin credenciales. IPFS_GATEWAY sigue siendo el de las URLs de imágenes.
+IPFS_GATEWAYS = "https://ipfs.io/ipfs/,https://dweb.link/ipfs/,https://gateway.pinata.cloud/ipfs/"
 CONFIRMATIONS = "2"
 UPLOADS_PER_HOUR = "60"
 # Límites por ejecución del cron (plan gratuito: pocas subrequests por invocación).

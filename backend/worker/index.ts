@@ -56,7 +56,7 @@ function build(env: Env): App {
   const client: PublicClient = createPublicClient({ transport: http(cfg.rpcUrl, { batch: true }) });
   const chain = viemChainReader(client, cfg.deployment);
   // En Workers las URIs http sólo son propias del backend en desarrollo; los archivos viven en IPFS.
-  const policy: UriPolicy = { gateway: cfg.gateway, baseUrl: 'https://backend.invalid', allowedHosts: cfg.allowedHosts };
+  const policy: UriPolicy = { gateway: cfg.gateway, fetchGateways: cfg.fetchGateways, baseUrl: 'https://backend.invalid', allowedHosts: cfg.allowedHosts };
   const indexer = new Indexer({
     chain,
     chainId: cfg.deployment.chainId,

@@ -50,6 +50,37 @@ describe('createJsonFetcher', () => {
   });
 });
 
+describe('createJsonFetcher with gateway fallback', () => {
+  const policy = { ...POLICY, fetchGateways: ['https://slow.test/ipfs/', 'https://redir.test/ipfs', 'https://ok.test/ipfs/'] };
+  const run = (impl: (url: string) => Promise<Response>) =>
+    createJsonFetcher({ policy, fetchImpl: impl as unknown as typeof fetch })(`ipfs://${CID}`);
+
+  it('falls through timeouts, redirects and 5xx to the next gateway, in order', async () => {
+    const urls: string[] = [];
+    const out = await run((url) => {
+      urls.push(url);
+      if (url.startsWith('https://slow.test')) return Promise.reject(new Error('timeout'));
+      if (url.startsWith('https://redir.test')) return reply(null, { status: 301 });
+      return reply('{"ok":true}');
+    });
+    expect(out).toEqual({ ok: true });
+    expect(urls).toEqual([`https://slow.test/ipfs/${CID}`, `https://redir.test/ipfs/${CID}`, `https://ok.test/ipfs/${CID}`]);
+  });
+
+  it('is transient if any gateway failed transiently, permanent only if all were permanent', async () => {
+    await expect(run(() => reply('x', { status: 503 }))).rejects.toMatchObject({ permanent: false });
+    await expect(run(() => reply('no json'))).rejects.toMatchObject({ permanent: true });
+  });
+
+  it('keeps the size cap on every gateway and does not use fallbacks for non-ipfs URIs', async () => {
+    const big = createJsonFetcher({ policy, maxBytes: 10, fetchImpl: (() => reply('x'.repeat(50))) as unknown as typeof fetch });
+    await expect(big(`ipfs://${CID}`)).rejects.toMatchObject({ permanent: true });
+    const fetchImpl = vi.fn(() => reply('{}'));
+    await createJsonFetcher({ policy: { ...policy, allowedHosts: ['cdn.example.com'] }, fetchImpl: fetchImpl as unknown as typeof fetch })('https://cdn.example.com/a.json');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('FileStore', () => {
   let dir = '';
   beforeAll(async () => {

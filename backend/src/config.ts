@@ -31,6 +31,8 @@ export const configSchema = z.object({
   /** Con JWT de Pinata los archivos se fijan en IPFS; sin él se guardan en DATA_DIR (sólo desarrollo). */
   PINATA_JWT: z.string().optional(),
   IPFS_GATEWAY: z.string().default('https://gateway.pinata.cloud/ipfs/'),
+  /** Gateways de respaldo para descargar metadata (coma, en orden). Si se omite se usa IPFS_GATEWAY. */
+  IPFS_GATEWAYS: csv,
   /** Hosts https adicionales desde los que se aceptan imágenes y metadata (además de ipfs:// y este backend). */
   ALLOWED_HOSTS: csv,
   /** Orígenes CORS permitidos ('*' = cualquiera; en producción lista el dominio del frontend). */

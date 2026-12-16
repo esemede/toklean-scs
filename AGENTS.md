@@ -212,6 +212,7 @@ Plantilla completa en `backend/.env.example`.
 | `CHAIN_ID`, `DEPLOYMENTS_FILE` | Sí (Node) | Red y ruta a `deployments/<chainId>.json` |
 | `PINATA_JWT` | Producción | Subidas a IPFS. Sin él, en Node se guarda en `DATA_DIR` (sólo desarrollo); en Workers las subidas fallan |
 | `IPFS_GATEWAY` | No | Gateway para leer archivos (`https://gateway.pinata.cloud/ipfs/`) |
+| `IPFS_GATEWAYS` | No | Gateways (coma, en orden) para **descargar metadata**, con 4 s por gateway; sin definir se usa solo `IPFS_GATEWAY`, que además es el de las URLs de imágenes. Lección: un listing quedó ~1 día en `pending` porque el único gateway (Pinata público) tardó en servir un CID nuevo. Usa gateways públicos sin credenciales; ojo con el límite de subrequests del plan gratuito (cada gateway fallido cuenta). `GET /v1/listings?includePending=1` incluye los `pending` (con `processing: true`); por defecto se siguen ocultando |
 | `CORS_ORIGINS` | Sí en producción | Orígenes del frontend, separados por coma. `*` sólo en desarrollo |
 | `ALLOWED_HOSTS` | No | Hosts https extra de los que se aceptan imágenes y metadata |
 | `CONFIRMATIONS` | No (2) | Bloques de confirmación antes de indexar |
