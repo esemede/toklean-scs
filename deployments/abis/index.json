@@ -1,0 +1,82 @@
+{
+  "CircularProductNFT": {
+    "address": "0x8508E342a8A8931F12DfEbE31748489d603279Ca",
+    "functions": 42,
+    "writes": 14
+  },
+  "CleanupActionNFT": {
+    "address": "0xa7A5248CF4045F19fdBDD04013d15F9affEA4832",
+    "functions": 40,
+    "writes": 15
+  },
+  "RecyclingBatchNFT": {
+    "address": "0xb6A3Cf654A910337030A4D8CE143900e01B0C228",
+    "functions": 50,
+    "writes": 19
+  },
+  "RecyclingIdeaNFT": {
+    "address": "0x1749f719acf82425B14e507513157D1D161Ca1b1",
+    "functions": 41,
+    "writes": 15
+  },
+  "TreeNFT": {
+    "address": "0x38253411B52cE8648e1B8E3478E0159BBa7Dc05c",
+    "functions": 40,
+    "writes": 15
+  },
+  "ToKleanToken": {
+    "address": "0xd0489bB3E799d8a25cDAe77D415b6e140FbA4544",
+    "functions": 34,
+    "writes": 13
+  },
+  "ToKleanStaking": {
+    "address": "0x07566772769430fB57385223E88b26c33c8A8061",
+    "functions": 29,
+    "writes": 9
+  },
+  "ToKleanGovernance": {
+    "address": "0xf1DE828b6EaAab0c63B42009c59f6C25040ea141",
+    "functions": 30,
+    "writes": 11
+  },
+  "TokenFaucet": {
+    "address": "0xC94430023dBB61acF214768D0e338D6e3A83Bb7c",
+    "functions": 15,
+    "writes": 5
+  },
+  "ToKleanMerchantRegistry": {
+    "address": "0xdD6ab952c8536Dc82fFc69E3CE07702a9149b545",
+    "functions": 19,
+    "writes": 9
+  },
+  "ToKleanCatalog": {
+    "address": "0x601294F0Da9f408AFe39Fc339ABD896559Cc6087",
+    "functions": 33,
+    "writes": 14
+  },
+  "ToKleanMarketplace": {
+    "address": "0xA5F1e833F4a511D19B5055eB0ba20f7b58dA6b4c",
+    "functions": 39,
+    "writes": 17
+  },
+  "EnergyFactors": {
+    "address": "0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237",
+    "functions": 11,
+    "writes": 4
+  },
+  "LivingProduct": {
+    "address": "0x4c639e4EEb96384413C2E92b03976772F4cE7221",
+    "functions": 17,
+    "writes": 7
+  },
+  "RuleBook": {
+    "address": "0xF5Ac0c0bbc6DFbD5f64Df3A601a7982c7A72792c",
+    "functions": 21,
+    "writes": 4
+  },
+  "ImpactLedger": {
+    "address": "0xed921D5fa5B7e20Ead50EB3e172a277ADC32f1aB",
+    "functions": 29,
+    "writes": 10
+  }
+}
