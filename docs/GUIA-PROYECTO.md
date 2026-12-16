@@ -161,7 +161,7 @@ Hosts permitidos agregados: `ethereum-sepolia-rpc.publicnode.com`, `api.cloudfla
 | Workflow | Cuándo | Qué hace |
 |---|---|---|
 | `test.yml` (ci contratos + backend) | push a `main`, PR | forge fmt/build/test; `pnpm check`; ABIs al día; `pnpm check:alignment`; `worker:release --dry-run`; e2e |
-| `deploy-worker.yml` | **manual** (Actions > deploy-worker > Run workflow, sobre `main`) | job `test` y luego `deploy` (entorno `production`): alineación, `wrangler deploy --keep-vars`, humo `/v1/config`+`/v1/stats`+`/v1/community/rules` |
+| `deploy-worker.yml` | **manual** (Actions > deploy-worker > Run workflow, sobre `main`) | job `test` y luego `deploy` (entorno `production`): alineación, `wrangler deploy --keep-vars --keep-secrets`, humo `/v1/config`+`/v1/stats`+`/v1/community/rules` |
 
 **Secretos que debes crear tú** (Settings > Environments > `production` > Environment secrets de `esemede/toklean-scs`; nunca por el chat):
 
@@ -169,9 +169,9 @@ Hosts permitidos agregados: `ethereum-sepolia-rpc.publicnode.com`, `api.cloudfla
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | sí | Token **dedicado a CI**, permisos mínimos: Workers Scripts:Edit, D1:Edit (+ Account Settings:Read). **Distinto** del token amplio de sesión |
 | `CLOUDFLARE_ACCOUNT_ID` | sí | Id de la cuenta (ver `CONTEXT.md`) |
-| `RPC_URL` | sí | RPC https de Sepolia |
-| `PINATA_JWT` | recomendado | Solo `pinFileToIPFS`; sin él fallan las subidas |
-| `KEEPER_PRIVATE_KEY` | no | Sin él el keeper queda apagado |
+| *(variable, no secreto)* `RPC_URL` | opcional | Settings > Variables: RPC público de Sepolia; solo para el aviso de START_BLOCK atrasado |
+
+Los secretos del Worker (`RPC_URL`, `PINATA_JWT`, `KEEPER_PRIVATE_KEY`) **no pasan por GitHub**: el workflow despliega con `--keep-secrets` y el Worker conserva los suyos de Cloudflare (se gestionan con `wrangler secret put`).
 
 Antes de lanzar el workflow: si cambió un contrato, actualizar `wrangler.toml` (direcciones, `LOGS_ADDRESSES`, start blocks) y
 `deployments/`; `pnpm check:alignment` lo exige. Frontend: su CI no lee este repo; al cambiar `deployments/11155111.json` copia
