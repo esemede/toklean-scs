@@ -1,5 +1,7 @@
 # CONTEXT.md – Traspaso completo de ToKlean (contratos + backend + infraestructura)
 
+> **ACTUALIZACIÓN 2026-12-16:** el estado vigente (despliegue Sepolia, cuentas, roles, producción, pendientes) está en [`docs/GUIA-PROYECTO.md`](docs/GUIA-PROYECTO.md). Donde este archivo la contradiga (direcciones, cuentas, token de Cloudflare), manda esa guía.
+
 > **Para quién:** otra sesión de Claude (o una persona) que retoma el proyecto sin haber visto la conversación anterior.
 > **Estado documentado:** 2026-11-07, `main` de `toklean-scs` en `e8e3707`, `main` de `toklean-front` en `830f428`.
 > **Cómo leerlo:** `AGENTS.md` explica *cómo está construido* el sistema (arquitectura, API, variables). Este archivo
