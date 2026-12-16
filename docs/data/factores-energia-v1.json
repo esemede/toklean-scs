@@ -1,0 +1,18 @@
+{
+  "schema": "toklean.energy-factors/1",
+  "version": 1,
+  "date": "2026-12-16",
+  "unit": "gCO2e/kWh",
+  "contract": "0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237",
+  "chainId": 11155111,
+  "factors": {
+    "0_Renewable": { "value": 40, "previous": 30, "basis": "IPCC AR5 WGIII Annex III, Tabla A.III.2, emisiones de ciclo de vida, medianas: eolica 11-12, hidraulica 24, geotermica 38, FV techo 41, FV utility 48" },
+    "1_Grid": { "value": 240, "previous": 480, "basis": "SEN Chile, promedio de 12 meses sep-2025 a ago-2026 = 0.237 tCO2eq/MWh (serie mensual de Energia Abierta/CNE; metodologia Res. Ex. 61/2026)" },
+    "2_Diesel": { "value": 850, "previous": 850, "basis": "sin cambio, pendiente de verificar con HuellaChile" },
+    "3_Gasoline": { "value": 1000, "previous": 1000, "basis": "sin cambio, pendiente de verificar" },
+    "4_Wood": { "value": 400, "previous": 400, "basis": "sin cambio, confianza baja" },
+    "5_Other": { "value": 800, "previous": 800, "basis": "valor de salvaguarda, cercano al carbon (IPCC AR5: 820)" }
+  },
+  "scope_note": "Renewable es ciclo de vida; Grid es el factor del sistema electrico (operacional). Toda cifra derivada es una estimacion.",
+  "review": "anual, o ante un cambio de metodologia del SEN"
+}
