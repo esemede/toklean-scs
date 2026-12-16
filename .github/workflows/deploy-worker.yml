@@ -9,9 +9,10 @@ name: deploy-worker
 #                          (más Account Settings:Read). Debe ser DISTINTO del token amplio de las sesiones de
 #                          Claude Code (ese incluye Pages y se revoca al terminar). Rótalo si se expone.
 #   CLOUDFLARE_ACCOUNT_ID  (obligatorio) id de la cuenta de Cloudflare (no es secreto criptográfico, pero se guarda aquí)
-#   RPC_URL                (obligatorio) RPC https de Sepolia, con API key si la hay; se sube como secreto del Worker
-#   PINATA_JWT             (recomendado) JWT de Pinata con sólo `pinFileToIPFS`; sin él las subidas de imágenes fallan
-#   KEEPER_PRIVATE_KEY     (opcional) cuenta que paga el gas del keeper; sin ella el keeper queda desactivado
+# Los secretos del Worker (RPC_URL, PINATA_JWT, KEEPER_PRIVATE_KEY) NO se suben desde aquí: este workflow despliega con
+# `--keep-secrets` y conserva los que ya tiene el Worker en Cloudflare. Se gestionan con `wrangler secret put`.
+# Variable opcional del repositorio (Settings > Variables, NO secreto): RPC_URL = RPC público (p. ej.
+# https://ethereum-sepolia-rpc.publicnode.com); solo se usa para avisar si los START_BLOCK están atrasados.
 # Flujo: pruebas (pnpm check + check:alignment + dry-run) -> despliegue con `wrangler deploy --keep-vars` ->
 # humo real (/v1/config == deployments, /v1/stats, /v1/community/rules). El job falla si el humo no cuadra.
 # Ejecútalo sobre `main` (el selector "Use workflow from"); un push nunca despliega.
@@ -75,10 +76,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          RPC_URL: ${{ secrets.RPC_URL }}
-          PINATA_JWT: ${{ secrets.PINATA_JWT }}
-          KEEPER_PRIVATE_KEY: ${{ secrets.KEEPER_PRIVATE_KEY }}
-        run: pnpm worker:release
+          RPC_URL: ${{ vars.RPC_URL }}
+        run: pnpm worker:release --keep-secrets
       - name: database_id used (commit it if it changed)
         if: always()
         run: git diff --stat -- wrangler.toml || true
