@@ -313,3 +313,13 @@ ABI mínimo para Etherscan ("Add Custom ABI" / "Write as Proxy" no aplica; es co
 Comprobación después de firmar: `factors(0) = 40`, `factors(1) = 240`, dos eventos `FactorUpdated`; anotar fecha, hashes
 de transacción, CID/hash de la tabla (F) en este documento y en `CONTEXT.md`. En mainnet: multisig/Timelock y aprobación
 humana explícita; nada de esto la sustituye.
+
+---
+
+## Tabla v1 confirmada por el admin (2026-12-16)
+
+El admin confirmó contra el tablero de Energía Abierta la serie mensual leída en la captura (promedio 12 meses ≈ 0,237 tCO2eq/MWh). Tabla final en [`docs/data/factores-energia-v1.json`](data/factores-energia-v1.json):
+`Renewable` 30→**40** · `Grid` 480→**240** · el resto sin cambio.
+**keccak256 del archivo:** `0xf42235f2d05250363ad5559adf0f875c1c89b482d0249553c04cb4df0dd87272` (se anota aquí y en `CONTEXT.md`; si el archivo cambia, el hash cambia).
+**Firma pendiente (admin `0x4833…6360`, contrato `EnergyFactors` `0xC0154EaE79bC08cC1abB8c283f0B3a9b4d7ec237`):** `setFactor(0,40)` calldata `0xb2f54db0` + `…00` + `…28`; `setFactor(1,240)` calldata `0xb2f54db0` + `…01` + `…f0`. Tras la firma se anotan los hashes de tx aquí.
+Pendiente: pin en IPFS (CID) cuando se suba por la función de subidas de toklean.cl.

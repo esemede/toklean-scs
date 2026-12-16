@@ -429,15 +429,25 @@ pero no se verifica.
 
 ## 6. CI
 
-`.github/workflows/test.yml` (en push y pull request):
+`.github/workflows/test.yml` (**ci (contratos + backend)**; en push a `main` y en pull request, con `concurrency` que cancela
+ejecuciones obsoletas):
 
 - **contracts:** `forge fmt --check`, `forge build --sizes`, `forge test -vvv`.
-- **backend:** `pnpm check`; comprueba que `src/generated/abis.ts` coincide con `forge build`; `pnpm test:e2e`.
+- **backend:** `pnpm check`; `src/generated/abis.ts` coincide con `forge build`; `pnpm check:alignment` (`wrangler.toml`
+  == `deployments/11155111.json`: direcciones, `LOGS_ADDRESSES` con los 8 contratos de logs, start blocks no anteriores al
+  despliegue, ABIs presentes e iguales a `out/`); `pnpm worker:release --dry-run`; `pnpm test:e2e`.
 
 `.github/workflows/deploy-worker.yml` despliega el Worker en Cloudflare. Es **manual** (`workflow_dispatch`, entorno
-`production`) a propósito: un push no debe cambiar producción sin que alguien lo decida.
+`production`) a propósito: un push no debe cambiar producción sin que alguien lo decida. Job `test` (pnpm check +
+check:alignment + dry-run) -> job `deploy` (`needs: test`). `pnpm worker:release` hace: alineación, secretos obligatorios
+(en CI exige `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`), ADVERTENCIA si algún `*_START_BLOCK` está a más de ~8000
+bloques de la cabeza, migraciones D1, `wrangler deploy --keep-vars` y **humo real** (`/v1/config` == deployments,
+`/v1/stats`, `/v1/community/rules`); si no cuadra, el job falla. `/health` no se usa como prueba (por instancia puede
+decir `ready:false`). Secretos exactos y permisos del token: cabecera del workflow y `docs/GUIA-PROYECTO.md` §11b.
 
-El frontend tiene su propia CI (`toklean-front/.github/workflows/ci.yml`).
+El frontend tiene su propia CI (`toklean-front/.github/workflows/ci.yml`: `pnpm check`), que incluye un test contra
+`src/config/deployments/11155111.expected.json` y fixtures de la API del Worker. Los repos son distintos: el CI de uno no
+lee el otro; la comparación real front vs `toklean-scs/deployments/` es local (`SCS_DEPLOYMENTS=...`).
 
 ---
 

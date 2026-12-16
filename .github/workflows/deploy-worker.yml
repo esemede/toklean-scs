@@ -3,12 +3,18 @@ name: deploy-worker
 # Despliegue manual del backend del marketplace en Cloudflare Workers. Se lanza desde Actions > deploy-worker > Run workflow.
 # Es manual a propósito: un push no debe cambiar producción sin que alguien lo decida.
 #
-# Secretos del repositorio (Settings > Secrets and variables > Actions), o del entorno `production`:
-#   CLOUDFLARE_API_TOKEN   token con permisos Workers Scripts: Edit, D1: Edit y Account Settings: Read
-#   CLOUDFLARE_ACCOUNT_ID  id de la cuenta de Cloudflare
-#   RPC_URL                RPC https de la cadena (puede llevar API key)
-#   PINATA_JWT             JWT de Pinata (subidas a IPFS)
-#   KEEPER_PRIVATE_KEY     opcional: cuenta que paga el gas del keeper
+# Secretos EXACTOS (Settings > Environments > production > Environment secrets; sólo el entorno `production`, que
+# además puede exigir revisores). Si falta alguno marcado como obligatorio el job falla ANTES de tocar Cloudflare:
+#   CLOUDFLARE_API_TOKEN   (obligatorio) token DEDICADO a CI con permisos mínimos: Workers Scripts:Edit y D1:Edit
+#                          (más Account Settings:Read). Debe ser DISTINTO del token amplio de las sesiones de
+#                          Claude Code (ese incluye Pages y se revoca al terminar). Rótalo si se expone.
+#   CLOUDFLARE_ACCOUNT_ID  (obligatorio) id de la cuenta de Cloudflare (no es secreto criptográfico, pero se guarda aquí)
+#   RPC_URL                (obligatorio) RPC https de Sepolia, con API key si la hay; se sube como secreto del Worker
+#   PINATA_JWT             (recomendado) JWT de Pinata con sólo `pinFileToIPFS`; sin él las subidas de imágenes fallan
+#   KEEPER_PRIVATE_KEY     (opcional) cuenta que paga el gas del keeper; sin ella el keeper queda desactivado
+# Flujo: pruebas (pnpm check + check:alignment + dry-run) -> despliegue con `wrangler deploy --keep-vars` ->
+# humo real (/v1/config == deployments, /v1/stats, /v1/community/rules). El job falla si el humo no cuadra.
+# Ejecútalo sobre `main` (el selector "Use workflow from"); un push nunca despliega.
 on:
   workflow_dispatch:
 
@@ -20,7 +26,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Types and unit tests
+        run: pnpm check
+      - name: wrangler.toml matches deployments
+        run: pnpm check:alignment
+      - name: Worker compiles (dry-run)
+        run: pnpm worker:release --dry-run
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -38,8 +71,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: backend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Types and unit tests
-        run: pnpm check
       - name: Deploy Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -48,5 +79,6 @@ jobs:
           PINATA_JWT: ${{ secrets.PINATA_JWT }}
           KEEPER_PRIVATE_KEY: ${{ secrets.KEEPER_PRIVATE_KEY }}
         run: pnpm worker:release
-      - name: database_id used
+      - name: database_id used (commit it if it changed)
+        if: always()
         run: git diff --stat -- wrangler.toml || true
