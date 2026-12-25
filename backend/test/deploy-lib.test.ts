@@ -97,12 +97,12 @@ describe('buildSecrets', () => {
   it('incluye sólo los secretos presentes y avisa de los opcionales', () => {
     const r = buildSecrets({ RPC_URL: 'https://rpc.example/key' });
     expect(r.secrets).toEqual({ RPC_URL: 'https://rpc.example/key' });
-    expect(r.skipped).toHaveLength(2);
+    expect(r.skipped).toHaveLength(3);
   });
   it('incluye Pinata y keeper cuando se definen', () => {
     const r = buildSecrets({ RPC_URL: 'https://rpc.example', PINATA_JWT: ' jwt ', KEEPER_PRIVATE_KEY: KEY });
     expect(r.secrets).toEqual({ RPC_URL: 'https://rpc.example', PINATA_JWT: 'jwt', KEEPER_PRIVATE_KEY: KEY });
-    expect(r.skipped).toEqual([]);
+    expect(r.skipped).toEqual([expect.stringContaining("VAULT_KEY")]);
   });
   it('rechaza una clave del keeper mal formada sin imprimirla', () => {
     try {

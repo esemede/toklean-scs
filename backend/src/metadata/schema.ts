@@ -24,6 +24,32 @@ export const MEDIA_URI = /^(ipfs:\/\/[A-Za-z0-9]{46,100}(\/[^\s]*)?|https?:\/\/[
 const mediaUri = z.string().max(256).regex(MEDIA_URI, 'URI no permitida (usa ipfs:// o https://)');
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 
+export const ENERGY_SOURCES = ['solar', 'wind', 'hydro', 'grid', 'diesel', 'gasoline', 'wood', 'other'] as const;
+
+const isoDate = z.iso.date();
+
+/** Declaración de producción del lote. Es lo que afirma la tienda: el backend no la comprueba ni descarga la evidencia. */
+export const productionSchema = z.strictObject({
+  lotUnits: z.number().int().min(1).max(1_000_000_000),
+  period: z
+    .strictObject({ from: isoDate, to: isoDate })
+    .refine((p) => p.from <= p.to, 'from debe ser anterior o igual a to')
+    .optional(),
+  energy: z.array(z.strictObject({ source: z.enum(ENERGY_SOURCES), kWh: z.number().min(0).max(1_000_000_000) })).min(1).max(16),
+  materials: z
+    .array(
+      z.strictObject({
+        name: text(1, 80),
+        grams: z.number().min(0).max(1_000_000_000_000),
+        recycledPct: z.number().min(0).max(100),
+        origin: text(1, 120).optional(),
+      }),
+    )
+    .max(30),
+  processDescription: text(1, 2000).optional(),
+  evidence: z.array(z.strictObject({ label: text(1, 80), uri: z.string().max(256).regex(/^(ipfs|https):\/\/[^\s]+$/, 'usa ipfs:// o https://') })).max(10),
+});
+
 export const listingMetadataSchema = z.strictObject({
   schema: z.literal('toklean.listing/1'),
   name: text(1, 120),
@@ -33,6 +59,7 @@ export const listingMetadataSchema = z.strictObject({
   category: z.enum(CATEGORIES),
   tags: z.array(text(1, 30)).max(8).optional(),
   condition: z.enum(['new', 'refurbished']).optional(),
+  production: productionSchema.optional(),
   sustainability: z
     .strictObject({
       recycledContentPct: z.number().min(0).max(100).optional(),

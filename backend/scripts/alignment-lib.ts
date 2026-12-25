@@ -37,6 +37,7 @@ export const ADDRESS_VARS: Array<[string, string]> = [
   ['MARKETPLACE', 'ToKleanMarketplace'],
   ['RULE_BOOK', 'RuleBook'],
   ['IMPACT_LEDGER', 'ImpactLedger'],
+  ['PRODUCT_NFT', 'ProductNFT'],
 ];
 
 /** Contratos cuyos logs lee el frontend: todos deben estar en LOGS_ADDRESSES. */

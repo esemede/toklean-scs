@@ -7,7 +7,7 @@
  *   pnpm worker:release --keep-secrets   # redespliegue sin volver a subir los secretos
  *
  * Credenciales de Cloudflare: `wrangler login` (interactivo) o CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID.
- * Secretos (variables de entorno, no argumentos): RPC_URL (obligatoria), PINATA_JWT y KEEPER_PRIVATE_KEY (opcionales).
+ * Secretos (variables de entorno, no argumentos): RPC_URL (obligatoria), PINATA_JWT, KEEPER_PRIVATE_KEY y VAULT_KEY (opcionales).
  *
  * Pasos: 1) crea la base D1 si no existe y escribe su id en wrangler.toml, 2) aplica las migraciones, 3) despliega el
  * Worker con los secretos (siempre con --keep-vars), 4) humo real: /v1/config debe coincidir con deployments,

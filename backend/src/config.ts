@@ -28,6 +28,8 @@ export const configSchema = z.object({
   DATA_DIR: z.string().default('./.data'),
   /** URL pública del backend: se usa para los enlaces de los archivos que guarda localmente. */
   PUBLIC_BASE_URL: z.string().optional(),
+  /** 32 bytes en base64 que cifran la bóveda del QR (en este servidor las entregas quedan en memoria). */
+  VAULT_KEY: z.string().optional(),
   /** Con JWT de Pinata los archivos se fijan en IPFS; sin él se guardan en DATA_DIR (sólo desarrollo). */
   PINATA_JWT: z.string().optional(),
   IPFS_GATEWAY: z.string().default('https://gateway.pinata.cloud/ipfs/'),

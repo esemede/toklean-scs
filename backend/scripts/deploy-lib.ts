@@ -112,5 +112,11 @@ export function buildSecrets(env: Record<string, string | undefined>): SecretsRe
     secrets.KEEPER_PRIVATE_KEY = keeper;
   } else skipped.push('KEEPER_PRIVATE_KEY (el keeper queda desactivado)');
 
+  const vault = env.VAULT_KEY?.trim();
+  if (vault) {
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(vault)) throw new Error('VAULT_KEY debe ser 32 bytes en base64 (openssl rand -base64 32)');
+    secrets.VAULT_KEY = vault;
+  } else skipped.push('VAULT_KEY (sin ella la bóveda del QR responde 503; si ya está en Cloudflare se conserva)');
+
   return { secrets, skipped };
 }

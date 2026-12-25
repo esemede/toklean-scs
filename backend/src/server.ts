@@ -13,6 +13,8 @@ import { keeperTick, viemTxSender } from './keeper.ts';
 import { createJsonFetcher } from './metadata/fetch.ts';
 import { createStore } from './metadata/store.ts';
 import type { UriPolicy } from './metadata/uri.ts';
+import { viemVaultChain } from './vault/chain.ts';
+import { MemoryVaultStore } from './vault/store.ts';
 
 /** Adapta un servidor `node:http` a un handler Fetch-API. */
 function toNodeListener(handler: (req: Request) => Promise<Response>) {
@@ -73,7 +75,10 @@ export async function start(config: Config, log: (m: string) => void = console.l
   });
   await indexer.init();
 
-  const api = createApi({ indexer, chain: reader, store, deployment, policy, corsOrigins: config.CORS_ORIGINS, uploadsPerHour: config.UPLOADS_PER_HOUR });
+  const api = createApi({
+    indexer, chain: reader, store, deployment, policy, corsOrigins: config.CORS_ORIGINS,
+    uploadsPerHour: config.UPLOADS_PER_HOUR,
+    private: { chain: viemVaultChain(client, deployment), store: new MemoryVaultStore(), vaultKey: config.VAULT_KEY } });
   const server = createServer(toNodeListener(api));
   await new Promise<void>((resolve) => server.listen(config.PORT, config.HOST, resolve));
   const address = server.address();
