@@ -51,9 +51,12 @@ MAX_ENRICH_PER_RUN = "8"
 # para traer su historial (desde COMMUNITY_START_BLOCK) hay que rebobinar el cursor UNA vez tras desplegar (idempotente,
 # INSERT OR IGNORE): UPDATE meta SET value='{"lastBlock":12344702}' WHERE key='logs'; y sólo si la cabeza está a <8000
 # bloques de ese valor (RPC público poda más viejo); si no, usar un RPC con historial. Desplegar con --keep-vars.
+# ProductNFT, ProductImpact (bloque 12406507) y el marketplace (OrderCreated; orderCount=0 al añadirlo) entraron igual, con
+# el cursor ya avanzado: tras desplegar, rebobinar UNA vez (misma condición de <8000 bloques):
+# UPDATE meta SET value='{"lastBlock":12406506}' WHERE key='logs';
 # LOGS_START_BLOCK: antes de él NO hay eventos de estos contratos que le importen a la app (comprobado con reintentos
 # contra un RPC con historial). Antes de adelantarlo o de reindexar desde cero, repite esa comprobación (AGENTS.md §5.2).
-LOGS_ADDRESSES = "0x38253411B52cE8648e1B8E3478E0159BBa7Dc05c,0x1749f719acf82425B14e507513157D1D161Ca1b1,0xb6A3Cf654A910337030A4D8CE143900e01B0C228,0xa7A5248CF4045F19fdBDD04013d15F9affEA4832,0x8508E342a8A8931F12DfEbE31748489d603279Ca,0x4c639e4EEb96384413C2E92b03976772F4cE7221,0xF5Ac0c0bbc6DFbD5f64Df3A601a7982c7A72792c,0xed921D5fa5B7e20Ead50EB3e172a277ADC32f1aB"
+LOGS_ADDRESSES = "0x38253411B52cE8648e1B8E3478E0159BBa7Dc05c,0x1749f719acf82425B14e507513157D1D161Ca1b1,0xb6A3Cf654A910337030A4D8CE143900e01B0C228,0xa7A5248CF4045F19fdBDD04013d15F9affEA4832,0x8508E342a8A8931F12DfEbE31748489d603279Ca,0x4c639e4EEb96384413C2E92b03976772F4cE7221,0xF5Ac0c0bbc6DFbD5f64Df3A601a7982c7A72792c,0xed921D5fa5B7e20Ead50EB3e172a277ADC32f1aB,0x9FE7e15D250ae6f648B1A08949dFBf5562Ef69Ec,0xc27938A97C92D6AEf1D74A805C790554B886664D,0xA5F1e833F4a511D19B5055eB0ba20f7b58dA6b4c"
 LOGS_START_BLOCK = "12074051"
 KEEPER_AUTO_RELEASE = "false"
 KEEPER_AUTO_WITHDRAW = "false"

@@ -390,8 +390,8 @@ siguientes redespliegues.
 #### Índice de logs para el frontend (`/v1/logs`)
 
 El cron, además del marketplace, guarda en D1 los logs crudos de los contratos de `LOGS_ADDRESSES` desde
-`LOGS_START_BLOCK`. Son los 5 NFT de impacto: el frontend no lee logs de los contratos del marketplace, así que no se
-indexan. El frontend los lee por `GET /v1/logs`, los decodifica con sus ABIs y sólo completa el tramo reciente posterior
+`LOGS_START_BLOCK`. Son los NFT de impacto, `LivingProduct`, `RuleBook`, `ImpactLedger`, `ProductNFT`, `ProductImpact` y
+`ToKleanMarketplace` (`OrderCreated`). El frontend los lee por `GET /v1/logs`, los decodifica con sus ABIs y sólo completa el tramo reciente posterior
 a `lastBlock` leyendo la cadena (así un evento propio aparece al instante).
 Las dos partes del cron corren aisladas: si una falla la otra sigue, y el error se relanza al final para que Cloudflare
 marque la ejecución como fallida.
@@ -415,6 +415,9 @@ contrato; ranking, atestaciones y alertas salen de los logs indexados. El índic
 historial de estos contratos hay que rebobinar el cursor una vez (`UPDATE meta SET value='{"lastBlock":12344702}' WHERE
 key='logs'`, idempotente) y sólo si la cabeza está a <8.000 bloques de ese valor con el RPC público. Desplegar con `--keep-vars`.
 
+`ProductNFT`, `ProductImpact` (bloque 12406507) y el marketplace se añadieron también con el cursor ya avanzado: tras
+desplegar, rebobinar una vez con `UPDATE meta SET value='{"lastBlock":12406506}' WHERE key='logs'` (misma condición).
+
 ### 5.3 Alternativa Node / Docker
 
 `src/server.ts` (`pnpm start`) y `backend/Dockerfile` (contexto: raíz de `toklean-scs`) sirven el mismo núcleo en
@@ -435,7 +438,7 @@ ejecuciones obsoletas):
 
 - **contracts:** `forge fmt --check`, `forge build --sizes`, `forge test -vvv`.
 - **backend:** `pnpm check`; `src/generated/abis.ts` coincide con `forge build`; `pnpm check:alignment` (`wrangler.toml`
-  == `deployments/11155111.json`: direcciones, `LOGS_ADDRESSES` con los 8 contratos de logs, start blocks no anteriores al
+  == `deployments/11155111.json`: direcciones, `LOGS_ADDRESSES` con los 11 contratos de logs, start blocks no anteriores al
   despliegue, ABIs presentes e iguales a `out/`); `pnpm worker:release --dry-run`; `pnpm test:e2e`.
 
 `.github/workflows/deploy-worker.yml` despliega el Worker en Cloudflare. Es **manual** (`workflow_dispatch`, entorno
