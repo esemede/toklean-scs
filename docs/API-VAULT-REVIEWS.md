@@ -124,6 +124,9 @@ Respuesta `200`:
 - `units` trae sólo unidades **aún no reclamadas**, hasta `qty - claimed` (`claimed` = `claimedOfOrder` on-chain). Con todo
   reclamado devuelve `units: []`. Las unidades que el pedido ya no necesita (p. ej. reclamó con el QR físico) vuelven a quedar
   libres para otros; también las de pedidos reclamados por completo.
+- Si al asignar faltan unidades libres, se libera además de **otros pedidos** el exceso sobre su `qty - claimed` (aunque
+  ese comprador no haya vuelto a revelar), conservando primero las de índice más bajo que coinciden con la cadena. Quien ya
+  vio una llave liberada la sigue conociendo (ver el punto sobre reembolsos).
 - `missing`: unidades que faltan porque la tienda no subió suficientes. Repite más tarde.
 - Idempotente: repetir (con firma nueva) devuelve las mismas unidades.
 - El enlace de reclamo lo arma el frontend: `https://toklean.cl/nft/reclamar/<editionId>/<unit>#k=<key>`. No lo guardes en
@@ -150,18 +153,23 @@ production?: {
     kWh: number;                          // 0..1e9, total del lote
   }[];
   materials: {                            // 0..30 (obligatorio, puede ir [])
-    name: string;                         // 1..80
+    name: string;                         // 1..80, sin caracteres de control, bidi ni invisibles
     grams: number;                        // 0..1e12, total del lote
     recycledPct: number;                  // 0..100
-    origin?: string;                      // 1..120
+    origin?: string;                      // 1..120, sin caracteres de control, bidi ni invisibles
   }[];
-  processDescription?: string;            // 1..2000
+  processDescription?: string;            // 1..2000, igual, pero admite saltos de línea (\n o \r\n)
   evidence: {                             // 0..10 (obligatorio, puede ir [])
     label: string;                        // 1..80, sin caracteres de control, bidi ni invisibles
     uri: string;                          // máx. 256: ipfs://<CID de 46..100>[/ruta] o https://<dominio público>
   }[];                                    // https: sin credenciales, sin hosts IP, localhost, .local ni .internal
 }
 ```
+
+Caracteres invisibles: controles (incluido el tabulador), caracteres de formato (bidi, ancho cero; también el unión de ancho
+cero de los emojis compuestos), separadores de línea y párrafo Unicode y los rellenos invisibles hangul. Se rechazan con `422`.
+
+La `uri` de una evidencia además rechaza espacios, comillas dobles (`"`), `<`, `>`, barra invertida (`\`) y acento grave (`` ` ``).
 
 `ListingDto` (listados y `GET /v1/listings/:id`) agrega `production: {...} | null`. El backend **no descarga ni comprueba** la
 evidencia: es lo que declara la tienda. Las URIs https son de terceros: enlazar con `rel="noopener noreferrer"`.

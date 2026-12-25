@@ -12,7 +12,7 @@ import type { UriPolicy } from '../metadata/uri.ts';
 import type { ListingRecord } from '../types.ts';
 import type { VaultChain } from '../vault/chain.ts';
 import { parseVaultKey, VaultCipher } from '../vault/crypto.ts';
-import { DECISIONS, type Review, type Scope, type VaultRow, type VaultStore } from '../vault/store.ts';
+import { DECISIONS, type Review, type Scope, type UnitState, type VaultRow, type VaultStore } from '../vault/store.ts';
 import { toListingDto } from './dto.ts';
 import { ApiError, json, readBody } from './http.ts';
 
@@ -270,22 +270,51 @@ export function privateRoutes(deps: Deps) {
   }
 
   /**
-   * Libera las unidades de pedidos que ya no las necesitan (reembolsados, resueltos o reclamados por completo).
-   * Recorre todos los pedidos con unidades, por tandas. Devuelve si liberó alguna.
+   * Libera las unidades de pedidos que ya no las necesitan: todas las de los reembolsados, resueltos o reclamados por
+   * completo, y el exceso sobre `qty - claimed` de los demás. Recorre todos los pedidos con unidades, por tandas.
+   * Devuelve si liberó alguna.
    */
   async function releaseDeadOrders(editionId: number, currentOrder: number): Promise<boolean> {
-    const rows = await store.editionUnits(vault, editionId);
-    const holders = [...new Set(rows.flatMap((r) => (r.orderId !== null && r.orderId !== currentOrder && !r.dead ? [r.orderId] : [])))];
+    const held = new Map<number, UnitState[]>();
+    for (const r of await store.editionUnits(vault, editionId)) {
+      if (r.orderId === null || r.orderId === currentOrder || r.dead) continue;
+      held.set(r.orderId, [...(held.get(r.orderId) ?? []), r]);
+    }
+    const holders = [...held.keys()];
     let freed = false;
     for (let i = 0; i < holders.length; i += ORDER_CHUNK) {
       const chunk = holders.slice(i, i + ORDER_CHUNK);
       const states = await chain.orderStates(chunk);
-      const gone = chunk.filter((_, j) => {
+      const gone: number[] = [];
+      const over: { orderId: number; target: number; rows: UnitState[] }[] = [];
+      chunk.forEach((orderId, j) => {
         const o = states[j];
-        return !!o && (o.status === 'refunded' || o.status === 'resolved' || o.claimed >= o.qty);
+        if (!o) return;
+        const rows = held.get(orderId)!;
+        if (o.status === 'refunded' || o.status === 'resolved' || o.claimed >= o.qty) gone.push(orderId);
+        else if (rows.length > o.qty - o.claimed) over.push({ orderId, target: o.qty - o.claimed, rows });
       });
       if (gone.length) await store.release(vault, gone);
       freed ||= gone.length > 0;
+      if (over.length) freed = (await releaseExcess(editionId, over)) || freed;
+    }
+    return freed;
+  }
+
+  /** Las reclamadas no cuentan como exceso; entre las vivas se conservan primero las que coinciden con la cadena. */
+  async function releaseExcess(editionId: number, over: { orderId: number; target: number; rows: UnitState[] }[]): Promise<boolean> {
+    const all = over.flatMap((o) => o.rows);
+    const states = await chain.units(editionId, all.map((r) => r.unit));
+    const onchain = new Map(all.map((r, i) => [r.unit, states[i]!]));
+    const spent = all.filter((r) => onchain.get(r.unit)!.claimed).map((r) => r.unit);
+    if (spent.length) await store.markDead(vault, editionId, spent);
+    let freed = false;
+    for (const { orderId, target, rows } of over) {
+      const matches = (r: UnitState) => Number(same(onchain.get(r.unit)!.key, r.keyAddress));
+      const live = rows.filter((r) => !onchain.get(r.unit)!.claimed).sort((a, b) => matches(b) - matches(a) || a.unit - b.unit);
+      if (live.length <= target) continue;
+      await store.keepOnly(vault, orderId, live.slice(0, target).map((r) => r.unit));
+      freed = true;
     }
     return freed;
   }

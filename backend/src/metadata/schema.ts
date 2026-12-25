@@ -30,6 +30,8 @@ const isoDate = z.iso.date();
 
 /** Controles, caracteres de formato (bidi, ancho cero) y rellenos invisibles. */
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+const visible = (s: string) => !INVISIBLE.test(s);
+const INVISIBLE_MESSAGE = 'sin caracteres invisibles';
 const IPFS_EVIDENCE = /^ipfs:\/\/[A-Za-z0-9]{46,100}(\/[^\s]*)?$/;
 
 /** Enlace de evidencia: `ipfs://<cid>` o `https://` a un dominio público, sin credenciales ni hosts IP o locales. */
@@ -60,18 +62,20 @@ export const productionSchema = z.strictObject({
   materials: z
     .array(
       z.strictObject({
-        name: text(1, 80),
+        name: text(1, 80).refine(visible, INVISIBLE_MESSAGE),
         grams: z.number().min(0).max(1_000_000_000_000),
         recycledPct: z.number().min(0).max(100),
-        origin: text(1, 120).optional(),
+        origin: text(1, 120).refine(visible, INVISIBLE_MESSAGE).optional(),
       }),
     )
     .max(30),
-  processDescription: text(1, 2000).optional(),
+  processDescription: text(1, 2000)
+    .refine((s) => visible(s.replace(/\r?\n/g, '')), INVISIBLE_MESSAGE)
+    .optional(),
   evidence: z
     .array(
       z.strictObject({
-        label: text(1, 80).refine((s) => !INVISIBLE.test(s), 'sin caracteres invisibles'),
+        label: text(1, 80).refine(visible, INVISIBLE_MESSAGE),
         uri: z.string().max(256).refine(isEvidenceUri, 'usa ipfs://<cid> o https:// a un dominio público'),
       }),
     )

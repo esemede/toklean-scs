@@ -449,6 +449,30 @@ describe.each(stores)('bóveda del QR: regresiones, almacén %s', (_name, store)
     expect((await t.call('GET', '/v1/vault/1')).body).toMatchObject({ assigned: 1 });
   });
 
+  it('al asignar, libera el exceso de otro pedido aunque no vuelva a revelar', async () => {
+    const t = setup({ store: store(), units: 3 });
+    await t.deliver([0, 1, 2]);
+    t.order(1, { qty: 2 });
+    t.order(2, { buyer: other.address });
+    await t.reveal(1);
+    t.state.units[2]!.claimed = true; // reclamada por el comprador 1 con el QR físico
+    t.state.claimed.set(1, 1);
+    expect((await t.reveal(2, other)).body.units.map((u: any) => u.unit)).toEqual([1]);
+    expect((await t.reveal(1)).body.units.map((u: any) => u.unit)).toEqual([0]);
+  });
+
+  it('no libera nada si lo reclamado por otro pedido era una de sus propias unidades', async () => {
+    const t = setup({ store: store(), units: 2 });
+    await t.deliver([0, 1]);
+    t.order(1, { qty: 2 });
+    t.order(2, { buyer: other.address });
+    await t.reveal(1);
+    t.state.units[0]!.claimed = true;
+    t.state.claimed.set(1, 1);
+    expect((await t.reveal(2, other)).body.error.code).toBe('units_unavailable');
+    expect((await t.reveal(1)).body.units.map((u: any) => u.unit)).toEqual([1]);
+  });
+
   it('recorre más de 90 pedidos para recuperar unidades', async () => {
     const t = setup({ store: store(), units: 101 });
     await t.deliverAll(100);
@@ -575,6 +599,18 @@ describe('declaración de producción', () => {
     expect(parse({ ...production, evidence: [{ label: 'x', uri: 'javascript:alert(1)' }] })).toBe(false);
     expect(parse({ ...production, period: { from: '2026-02-01', to: '2026-01-01' } })).toBe(false);
     expect(parse({ ...production, certified: true })).toBe(false);
+  });
+
+  it('materiales y proceso: sin caracteres invisibles; el proceso admite saltos de línea', () => {
+    const ok = (over: Record<string, unknown>) => listingMetadataSchema.safeParse(listingMeta({ production: { ...production, ...over } as never })).success;
+    const material = production.materials[0]!;
+    expect(ok({ processDescription: 'Lavado\nMolido\r\nPrensado', materials: [{ ...material, origin: 'Valparaíso' }] })).toBe(true);
+    for (const bad of ['\u202E', '\u200B', '\u3164', '\t', '\u2028']) {
+      expect(ok({ materials: [{ ...material, name: `PE${bad}T` }] })).toBe(false);
+      expect(ok({ materials: [{ ...material, origin: `Chi${bad}le` }] })).toBe(false);
+      expect(ok({ processDescription: `a${bad}b` })).toBe(false);
+    }
+    expect(ok({ materials: [{ ...material, name: 'P\nET' }] })).toBe(false);
   });
 
   it('evidencia: sólo ipfs con CID o https a un dominio público, sin caracteres invisibles', () => {
