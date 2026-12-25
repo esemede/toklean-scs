@@ -275,6 +275,16 @@ describe('detail endpoints', () => {
     expect(cfg.contracts.marketplace).toBe(DEPLOYMENT.ToKleanMarketplace);
     expect(cfg.paymentTokens).toEqual({ 1: 'TKLN', 2: 'REC', 3: 'POR' });
   });
+  it('leaves hidden (test) accounts out of listings, merchants and stats, but not out of lookups by id', async () => {
+    indexer.state.orders[1] = { id: 1, listingId: 4, buyer: BUYER, seller: SELLER2, amount: '3000', qty: 1, feeBps: 0, porBps: 0, paymentId: 1, paymentSymbol: 'TKLN', status: 'completed', rated: false, deadline: 0 };
+    const hiding = createApi({ indexer, chain, store: new FileStore(dir, POLICY.baseUrl), deployment: DEPLOYMENT, policy: POLICY, corsOrigins: [], uploadsPerHour: 10, hiddenAccounts: [SELLER2.toUpperCase().replace('0X', '0x')], now: () => clock });
+    const at = async (path: string) => body(await hiding(new Request(`http://api.test${path}`)));
+    expect(await at('/v1/stats')).toMatchObject({ merchants: 1, listings: 5, orders: 0, completedOrders: 0, volume: {} });
+    expect((await at('/v1/listings')).items.map((l: any) => l.id)).not.toContain(4);
+    expect((await at('/v1/merchants')).items).toHaveLength(1);
+    expect((await at('/v1/listings/4')).id).toBe(4);
+    expect((await at(`/v1/orders?buyer=${BUYER}`)).items).toHaveLength(1);
+  });
 });
 
 describe('http behaviour', () => {

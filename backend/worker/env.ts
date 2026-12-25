@@ -33,6 +33,7 @@ export interface Env {
   IPFS_GATEWAYS?: string;
   CONFIRMATIONS?: string;
   UPLOADS_PER_HOUR?: string;
+  HIDDEN_ACCOUNTS?: string;
   MAX_CHUNKS_PER_RUN?: string;
   MAX_ENRICH_PER_RUN?: string;
   /** Contratos cuyos logs crudos se indexan para el frontend (coma). Requiere LOGS_START_BLOCK. */
@@ -61,6 +62,8 @@ const envSchema = z.object({
 });
 
 export interface WorkerConfig {
+  /** Cuentas de prueba fuera de listados y métricas. */
+  hiddenAccounts: string[];
   rpcUrl: string;
   deployment: Deployment;
   pinataJwt?: string;
@@ -104,6 +107,7 @@ export function readConfig(env: Env): WorkerConfig {
     fetchGateways: csv(env.IPFS_GATEWAYS),
     allowedHosts: csv(env.ALLOWED_HOSTS),
     corsOrigins: csv(env.CORS_ORIGINS),
+    hiddenAccounts: csv(env.HIDDEN_ACCOUNTS),
     confirmations: int(env.CONFIRMATIONS, 2),
     uploadsPerHour: int(env.UPLOADS_PER_HOUR, 60),
     maxChunksPerRun: int(env.MAX_CHUNKS_PER_RUN, 5),
