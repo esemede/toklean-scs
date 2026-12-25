@@ -52,6 +52,7 @@ export function toListingDto(l: ListingRecord, state: IndexState, policy: UriPol
     tags: meta?.tags ?? [],
     condition: meta?.condition ?? null,
     sustainability: meta?.sustainability ?? null,
+    production: meta?.production ?? null,
     shipping: meta?.shipping ?? null,
     imageUrl: url(meta?.image),
     imageUrls: (meta ? [meta.image, ...(meta.images ?? [])] : []).map(url).filter((u): u is string => !!u),

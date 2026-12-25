@@ -22,6 +22,8 @@ import { PinataStore } from '../src/metadata/pinata.ts';
 import type { UriPolicy } from '../src/metadata/uri.ts';
 import { D1LogStore } from './d1-log-store.ts';
 import { D1SnapshotStore } from './d1-snapshot.ts';
+import { D1VaultStore } from './d1-vault-store.ts';
+import { viemVaultChain } from '../src/vault/chain.ts';
 import { readConfig, type Env } from './env.ts';
 
 /** Cuánto tiempo puede reutilizarse el índice leído desde D1 antes de releerlo. */
@@ -107,6 +109,7 @@ function build(env: Env): App {
     uploadsPerHour: cfg.uploadsPerHour,
     logs: logIndex,
     community: communityService,
+    private: { chain: viemVaultChain(client, d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey, vaultKeyPrevious: cfg.vaultKeyPrevious },
     // Límite de subidas por isolate (no global): suficiente para frenar abusos simples.
     now: () => Math.floor(Date.now() / 1000),
   });

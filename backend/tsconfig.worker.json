@@ -28,6 +28,7 @@
     "src/metadata/object-store.ts",
     "src/metadata/pinata.ts",
     "src/types.ts",
-    "src/generated"
+    "src/generated",
+    "src/vault"
   ]
 }

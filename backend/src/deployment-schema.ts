@@ -15,6 +15,8 @@ const schema = z.object({
   RuleBook: address.optional(),
   ImpactLedger: address.optional(),
   communityStartBlock: z.number().int().min(0).optional(),
+  // NFT como producto (opcional): activa la bóveda del QR.
+  ProductNFT: address.optional(),
 });
 
 export type Deployment = z.infer<typeof schema>;

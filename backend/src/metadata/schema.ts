@@ -24,6 +24,64 @@ export const MEDIA_URI = /^(ipfs:\/\/[A-Za-z0-9]{46,100}(\/[^\s]*)?|https?:\/\/[
 const mediaUri = z.string().max(256).regex(MEDIA_URI, 'URI no permitida (usa ipfs:// o https://)');
 const text = (min: number, max: number) => z.string().trim().min(min).max(max);
 
+export const ENERGY_SOURCES = ['solar', 'wind', 'hydro', 'grid', 'diesel', 'gasoline', 'wood', 'other'] as const;
+
+const isoDate = z.iso.date();
+
+/** Controles, caracteres de formato (bidi, ancho cero) y rellenos invisibles. */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+const visible = (s: string) => !INVISIBLE.test(s);
+const INVISIBLE_MESSAGE = 'sin caracteres invisibles';
+const IPFS_EVIDENCE = /^ipfs:\/\/[A-Za-z0-9]{46,100}(\/[^\s]*)?$/;
+
+/** Enlace de evidencia: `ipfs://<cid>` o `https://` a un dominio público, sin credenciales ni hosts IP o locales. */
+function isEvidenceUri(uri: string): boolean {
+  if (/[\s"<>\\`]/.test(uri) || INVISIBLE.test(uri)) return false;
+  if (uri.startsWith('ipfs://')) return IPFS_EVIDENCE.test(uri);
+  if (!uri.startsWith('https://')) return false;
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  // `new URL` normaliza las IPv4 escritas en otras bases; las IPv6 quedan entre corchetes.
+  const host = u.hostname.replace(/\.$/, '');
+  if (u.username || u.password || host.startsWith('[') || /^[\d.]+$/.test(host)) return false;
+  return host.includes('.') && !/\.(localhost|local|internal)$/.test(host);
+}
+
+/** Declaración de producción del lote. Es lo que afirma la tienda: el backend no la comprueba ni descarga la evidencia. */
+export const productionSchema = z.strictObject({
+  lotUnits: z.number().int().min(1).max(1_000_000_000),
+  period: z
+    .strictObject({ from: isoDate, to: isoDate })
+    .refine((p) => p.from <= p.to, 'from debe ser anterior o igual a to')
+    .optional(),
+  energy: z.array(z.strictObject({ source: z.enum(ENERGY_SOURCES), kWh: z.number().min(0).max(1_000_000_000) })).min(1).max(16),
+  materials: z
+    .array(
+      z.strictObject({
+        name: text(1, 80).refine(visible, INVISIBLE_MESSAGE),
+        grams: z.number().min(0).max(1_000_000_000_000),
+        recycledPct: z.number().min(0).max(100),
+        origin: text(1, 120).refine(visible, INVISIBLE_MESSAGE).optional(),
+      }),
+    )
+    .max(30),
+  processDescription: text(1, 2000)
+    .refine((s) => visible(s.replace(/\r?\n/g, '')), INVISIBLE_MESSAGE)
+    .optional(),
+  evidence: z
+    .array(
+      z.strictObject({
+        label: text(1, 80).refine(visible, INVISIBLE_MESSAGE),
+        uri: z.string().max(256).refine(isEvidenceUri, 'usa ipfs://<cid> o https:// a un dominio público'),
+      }),
+    )
+    .max(10),
+});
+
 export const listingMetadataSchema = z.strictObject({
   schema: z.literal('toklean.listing/1'),
   name: text(1, 120),
@@ -33,6 +91,7 @@ export const listingMetadataSchema = z.strictObject({
   category: z.enum(CATEGORIES),
   tags: z.array(text(1, 30)).max(8).optional(),
   condition: z.enum(['new', 'refurbished']).optional(),
+  production: productionSchema.optional(),
   sustainability: z
     .strictObject({
       recycledContentPct: z.number().min(0).max(100).optional(),

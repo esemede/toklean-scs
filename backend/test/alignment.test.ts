@@ -13,7 +13,7 @@ const logs = [6, 7, 8, 9, 2, 10, 11, 12, 13, 14, 5].map(A).join(',');
 const toml = (over: Record<string, string> = {}) => {
   const v: Record<string, string> = {
     CHAIN_ID: '1', TOKLEAN_TOKEN: A(1), CIRCULAR_PRODUCT_NFT: A(2), MERCHANT_REGISTRY: A(3), CATALOG: A(4), MARKETPLACE: A(5),
-    RULE_BOOK: A(11), IMPACT_LEDGER: A(12), MARKETPLACE_START_BLOCK: '150', COMMUNITY_START_BLOCK: '200',
+    RULE_BOOK: A(11), IMPACT_LEDGER: A(12), PRODUCT_NFT: A(13), MARKETPLACE_START_BLOCK: '150', COMMUNITY_START_BLOCK: '200',
     LOGS_ADDRESSES: logs, CORS_ORIGINS: 'https://toklean.cl', ...over,
   };
   return `name = "x"\n[vars]\n# comentario\n${Object.entries(v).map(([k, x]) => `${k} = "${x}"`).join('\n')}\n`;

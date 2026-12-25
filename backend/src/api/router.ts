@@ -7,12 +7,13 @@ import type { Deployment } from '../deployment-schema.ts';
 import type { ChainReader } from '../indexer/chain.ts';
 import type { Indexer } from '../indexer/indexer.ts';
 import type { LogsSource } from '../logs/types.ts';
-import { CATEGORIES } from '../metadata/schema.ts';
+import { CATEGORIES, ENERGY_SOURCES } from '../metadata/schema.ts';
 import type { ObjectStore } from '../metadata/object-store.ts';
 import { resolveUri, type UriPolicy } from '../metadata/uri.ts';
 import { PAYMENT_SYMBOLS } from '../types.ts';
 import { toListingDto, toOrderDto, toSellerDto } from './dto.ts';
 import { ApiError, corsHeaders, errorResponse, json, readBody } from './http.ts';
+import { privateRoutes, type PrivateOptions } from './private.ts';
 import { listingsQuery, ordersQuery, searchListings } from './query.ts';
 import { MAX_MEDIA_BYTES, MAX_METADATA_BYTES, MEDIA_TYPES, uploadMedia, uploadMetadata, type UploadDeps } from './upload.ts';
 
@@ -33,6 +34,8 @@ export interface ApiDeps {
   logs?: LogsSource;
   /** Fase comunidad (RuleBook + ImpactLedger). Sin ella, `/v1/community/*` responde 404. */
   community?: CommunityService;
+  /** Bóveda del QR y revisiones. Sin ella, `/v1/vault` y `/v1/reviews` responden 404. */
+  private?: PrivateOptions;
   now?: () => number;
 }
 
@@ -73,6 +76,10 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     now,
   };
 
+  const extra = deps.private
+    ? privateRoutes({ ...deps.private, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: deps.deployment.ProductNFT, catalog: deps.deployment.ToKleanCatalog, hidden, now })
+    : undefined;
+
   async function route(req: Request, url: URL): Promise<Response> {
     const { state } = deps.indexer;
     const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -105,16 +112,24 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
             registry: deps.deployment.ToKleanMerchantRegistry,
             catalog: deps.deployment.ToKleanCatalog,
             marketplace: deps.deployment.ToKleanMarketplace,
+            ...(deps.deployment.ProductNFT ? { productNFT: deps.deployment.ProductNFT } : {}),
             ...(deps.community ? { ruleBook: deps.community.deps.addresses.ruleBook, impactLedger: deps.community.deps.addresses.impactLedger } : {}),
           },
           ...(deps.community?.deps.startBlock !== undefined ? { communityStartBlock: deps.community.deps.startBlock } : {}),
           paymentTokens: PAYMENT_SYMBOLS,
           categories: CATEGORIES,
+          energySources: ENERGY_SOURCES,
+          features: extra?.features ?? { vault: false, reviews: false },
           uploads: { maxMediaBytes: MAX_MEDIA_BYTES, mediaTypes: MEDIA_TYPES, maxMetadataBytes: MAX_METADATA_BYTES, durable: deps.store.durable },
         },
         {},
         cache,
       );
+    }
+
+    if (extra && (path.startsWith('/v1/vault/') || path === '/v1/reviews' || path.startsWith('/v1/reviews/'))) {
+      const res = await extra.handle(req, path, params);
+      if (res) return res;
     }
 
     if (method === 'GET' && path === '/v1/logs') {
