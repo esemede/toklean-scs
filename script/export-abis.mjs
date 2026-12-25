@@ -11,6 +11,8 @@ const CONTRACTS = [
   'CircularProductNFT',
   'EnergyFactors',
   'LivingProduct',
+  'ProductImpact',
+  'ProductNFT',
   'CleanupActionNFT',
   'ToKleanToken',
   'ToKleanStaking',

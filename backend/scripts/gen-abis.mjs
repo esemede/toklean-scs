@@ -14,6 +14,8 @@ const CONTRACTS = [
   'CircularProductNFT',
   'RuleBook',
   'ImpactLedger',
+  'ProductImpact',
+  'ProductNFT',
 ];
 
 let out = '// Generado por backend/scripts/gen-abis.mjs desde out/. No editar a mano.\n';

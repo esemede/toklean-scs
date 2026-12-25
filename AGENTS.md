@@ -136,6 +136,7 @@ Tres contratos, cada uno < 10 KB (ver la nota de gas en §5). Los textos no se g
 | `ToKleanMerchantRegistry` | Postulación, aprobación por compliance (`MERCHANT_ADMIN_ROLE`), suspensión y reputación (ventas y valoraciones 1-5 de compras reales). Rol `MARKETPLACE_ROLE` para el marketplace. |
 | `ToKleanCatalog` | Publicaciones de productos y servicios con stock, precio y medio de pago (TKLN/REC). Puede vincular un `CircularProductNFT` certificado: el pasaporte queda en custodia y viaja al comprador al cerrarse la venta. Aquí vive la pausa. |
 | `ToKleanMarketplace` | Pedidos con escrow: Pagada → Enviada → Completada. Confirmación del comprador; si vence, cualquiera libera. Si el vendedor no envía a tiempo, el comprador se reembolsa solo. Disputas con árbitro (si nadie resuelve, el comprador recupera todo). Pagos *pull* (`withdraw`), comisión 2 %, POR al comprador de un producto limpio, `maxUnitPrice` contra front-running. |
+| `ProductNFT` + `ProductImpact` | **Sin desplegar.** NFT que una tienda vende como producto: el comprador lo reclama con el QR y se le acredita impacto estimado y una recompensa. Ver [`docs/NFT-PRODUCTO.md`](docs/NFT-PRODUCTO.md). |
 
 **Garantías:** ninguna cuenta que rechace tokens puede bloquear un pedido o una resolución; una venta nunca queda
 atascada por un fallo al emitir POR; la pausa no bloquea liberar, reembolsar, disputar ni retirar.
