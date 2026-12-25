@@ -1,6 +1,6 @@
 # NFT como producto del marketplace (`ProductNFT` + `ProductImpact`)
 
-Estado: **sin desplegar**. Código en `src/marketplace/`, pruebas en `test/ProductNFT.t.sol`. Es aditivo: no cambia ni necesita
+Estado: **desplegado en Sepolia** (ver `deployments/11155111.json`). Código en `src/marketplace/`, pruebas en `test/ProductNFT.t.sol`. Es aditivo: no cambia ni necesita
 permisos en ningún contrato desplegado.
 
 Una tienda aprobada convierte una publicación suya en una edición de NFT (ERC-1155) e imprime un QR por unidad. Quien compró
@@ -36,7 +36,7 @@ N fracciones o unidades numeradas de 0 a N-1.
    desde la wallet que compró. Un pedido de `qty` unidades permite `qty` reclamos, uno por QR.
 
 **QR.** Debe llevar edición, unidad y llave privada. Pon la llave en el fragmento (`#`) de la URL para que no llegue al servidor
-ni a sus logs: `https://toklean.cl/<ruta>/<editionId>/<unitIndex>#<llave>`. Va **dentro** del paquete.
+ni a sus logs: `https://toklean.cl/nft/reclamar/<editionId>/<unitIndex>#k=<llave>`. Va **dentro** del paquete.
 
 **Firma** (EIP-191 sobre 32 bytes; en viem `account.signMessage({ message: { raw: digest } })`):
 
