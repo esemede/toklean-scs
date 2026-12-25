@@ -103,6 +103,7 @@ function build(env: Env): App {
     deployment: cfg.deployment,
     policy,
     corsOrigins: cfg.corsOrigins,
+    hiddenAccounts: cfg.hiddenAccounts,
     uploadsPerHour: cfg.uploadsPerHour,
     logs: logIndex,
     community: communityService,

@@ -1,3 +1,4 @@
+import type { IndexState } from '../types.ts';
 import type { Address } from 'viem';
 import { z } from 'zod';
 import { RateLimiter } from '../auth.ts';
@@ -23,6 +24,11 @@ export interface ApiDeps {
   policy: UriPolicy;
   corsOrigins: string[];
   uploadsPerHour: number;
+  /**
+   * Cuentas cuyas publicaciones, comercio y pedidos no salen en los listados ni en las métricas (cuentas de prueba).
+   * Solo es presentación: la cadena no cambia y las consultas por id o por cuenta siguen respondiendo.
+   */
+  hiddenAccounts?: string[];
   /** Índice de logs crudos (sólo en el Worker). Sin él, `/v1/logs` responde 404. */
   logs?: LogsSource;
   /** Fase comunidad (RuleBook + ImpactLedger). Sin ella, `/v1/community/*` responde 404. */
@@ -45,6 +51,18 @@ const logsQuery = z.object({ address: address.optional(), limit: z.coerce.number
 /** Handler Fetch-API (sirve en Node, Workers, Bun o Deno). */
 export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
+  const hidden = new Set((deps.hiddenAccounts ?? []).map((a) => a.toLowerCase()));
+  const shown = (a: string) => !hidden.has(a.toLowerCase());
+  /** Estado sin las cuentas ocultas, para listados y métricas. */
+  const visible = (s: IndexState): IndexState =>
+    hidden.size === 0
+      ? s
+      : {
+          ...s,
+          listings: Object.fromEntries(Object.entries(s.listings).filter(([, l]) => shown(l.seller))),
+          merchants: Object.fromEntries(Object.entries(s.merchants).filter(([, m]) => shown(m.address))),
+          orders: Object.fromEntries(Object.entries(s.orders).filter(([, o]) => shown(o.seller) && shown(o.buyer))),
+        };
   const upload: UploadDeps = {
     indexer: deps.indexer,
     chain: deps.chain,
@@ -165,7 +183,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
 
     if (method === 'GET' && path === '/v1/listings') {
       const q = listingsQuery.parse(params);
-      return json(searchListings(state, q, deps.policy), {}, cache);
+      return json(searchListings(visible(state), q, deps.policy), {}, cache);
     }
 
     const listingId = /^\/v1\/listings\/(\d{1,9})$/.exec(path);
@@ -177,7 +195,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
 
     if (method === 'GET' && path === '/v1/merchants') {
       const status = z.enum(['approved', 'pending', 'suspended']).default('approved').parse(params.status);
-      const items = Object.values(state.merchants)
+      const items = Object.values(visible(state).merchants)
         .filter((m) => m.status === status)
         .sort((a, b) => b.completedSales - a.completedSales || b.ratingAvg - a.ratingAvg)
         .map((m) => toSellerDto(m.address, m, deps.policy));
@@ -226,21 +244,22 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     }
 
     if (method === 'GET' && path === '/v1/stats') {
+      const pub = visible(state);
       const volume: Record<string, bigint> = {};
       let completed = 0;
-      for (const o of Object.values(state.orders)) {
+      for (const o of Object.values(pub.orders)) {
         if (o.status !== 'completed') continue;
         completed++;
         volume[o.paymentSymbol] = (volume[o.paymentSymbol] ?? 0n) + BigInt(o.amount);
       }
-      const listings = Object.values(state.listings);
+      const listings = Object.values(pub.listings);
       return json(
         {
-          merchants: Object.values(state.merchants).filter((m) => m.status === 'approved').length,
+          merchants: Object.values(pub.merchants).filter((m) => m.status === 'approved').length,
           listings: listings.length,
           availableListings: listings.filter((l) => l.available).length,
           cleanVerifiedListings: listings.filter((l) => l.cleanVerified).length,
-          orders: Object.keys(state.orders).length,
+          orders: Object.keys(pub.orders).length,
           completedOrders: completed,
           volume: Object.fromEntries(Object.entries(volume).map(([k, v]) => [k, v.toString()])),
         },
