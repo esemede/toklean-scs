@@ -11,6 +11,9 @@
  * Fase comunitaria (RuleBook + ImpactLedger, sobre el despliegue anterior):
  *   tsx scripts/deploy-testnet.ts plan-community | deploy-community | verify-community
  *
+ * NFT como producto (ProductImpact + ProductNFT, sobre el marketplace desplegado; ver docs/NFT-PRODUCTO.md):
+ *   tsx scripts/deploy-testnet.ts plan-nft | deploy-nft | verify-nft
+ *
  * Variables: ACCOUNTS_FILE (JSON { nombre: { address, privateKey } }, fuera del repositorio), RPC_URL,
  * ADMIN_ADDRESS (admin final; por defecto el de deployments), DEPLOYMENTS_FILE (lectura), OUT_FILE (escritura),
  * IMPERSONATE_ADMIN=1 (sólo fork local: ejecuta con anvil las acciones que debe firmar el admin).
@@ -25,10 +28,12 @@ import {
   createWalletClient,
   encodeDeployData,
   getAddress,
+  getContractAddress,
   http,
   keccak256,
   parseEther,
   toBytes,
+  toFunctionSelector,
   type Abi,
   type Address,
   type Hex,
@@ -482,8 +487,127 @@ async function verifyCommunity() {
   log('todo coincide');
 }
 
-const run = { plan, deploy, verify, 'plan-community': planCommunity, 'deploy-community': deployCommunity, 'verify-community': verifyCommunity }[mode as 'plan'];
-if (!run) throw new Error('uso: tsx scripts/deploy-testnet.ts plan|deploy|verify|plan-community|deploy-community|verify-community');
+// ---------------------------------------------------------------------- NFT como producto
+
+/**
+ * ProductNFT exige en su constructor que ProductImpact ya lo nombre como `nft`. ProductImpact se despliega primero con la
+ * dirección calculada (nonce + 1) y ambos reciben al admin final directamente: el deployer nunca tiene un rol.
+ */
+const nftArgs = { impact: (nft: Address) => [dep.ToKleanMarketplace, nft, admin], nft: (impact: Address) => [dep.ToKleanMarketplace, impact, admin] };
+
+/** Código mínimo que responde `nft()` y, a cualquier otra llamada, el marketplace: sustituye a ProductImpact al estimar. */
+const impactStub = (nft: Address): Hex => {
+  const ret = (a: string) => `73${a.slice(2)}5f5260205ff3`;
+  const sel = toFunctionSelector('nft()').slice(2);
+  return `0x5f3560e01c63${sel}14602957${ret(dep.ToKleanMarketplace as string)}5b${ret(nft)}` as Hex;
+};
+
+async function planNft() {
+  const from = (accounts.deployer?.address ?? admin) as Address;
+  const nonce = await retry('nonce', () => pub.getTransactionCount({ address: from }));
+  const impactAt = getContractAddress({ from, nonce: BigInt(nonce) + 1_000_000n });
+  const created = getContractAddress({ from, nonce: BigInt(nonce) });
+  const impact = artifact('ProductImpact');
+  const nft = artifact('ProductNFT');
+  const est = {
+    ProductImpact: await retry('estimateGas ProductImpact', () =>
+      pub.estimateGas({ account: from, data: encodeDeployData({ ...impact, args: nftArgs.impact(created) as never }) })),
+    ProductNFT: await retry('estimateGas ProductNFT', () =>
+      pub.estimateGas({
+        account: from,
+        data: encodeDeployData({ ...nft, args: nftArgs.nft(impactAt) as never }),
+        stateOverride: [{ address: impactAt, code: impactStub(created) }],
+      })),
+  };
+  let ok = true;
+  for (const [name, gas] of Object.entries(est)) {
+    const fits = gas < GAS_CAP;
+    ok &&= fits;
+    log(`${name.padEnd(14)} ${String(gas).padStart(10)} gas  ${fits ? `cabe (margen ${GAS_CAP - gas})` : 'NO CABE'}`);
+  }
+  if (!ok) process.exit(1);
+}
+
+async function deployNft() {
+  const dpl = accounts.deployer;
+  if (!dpl) throw new Error('Falta la cuenta "deployer" en ACCOUNTS_FILE');
+  if (dep.ProductNFT) throw new Error('ProductNFT ya figura en el archivo de despliegue: no se vuelve a desplegar');
+  await planNft(); // aborta antes de gastar si alguno no cabe
+  const account = privateKeyToAccount(dpl.privateKey);
+  const wallet = createWalletClient({ account, chain: sepolia, transport: http(rpcUrl, { retryCount: 4, retryDelay: 800 }) });
+  log(`deployer ${account.address} saldo ${Number(await retry('balance', () => pub.getBalance({ address: account.address }))) / 1e18} ETH · admin ${admin}`);
+  const nonce = await retry('nonce', () => pub.getTransactionCount({ address: account.address, blockTag: 'pending' }));
+  const startBlock = Number(await retry('block', () => pub.getBlockNumber()));
+  const at = (n: number) => getContractAddress({ from: account.address, nonce: BigInt(n) });
+
+  const create = async (name: string, args: unknown[], n: number) => {
+    const { abi, bytecode } = artifact(name);
+    const data = encodeDeployData({ abi, bytecode, args: args as never });
+    const est = await retry(`estimateGas ${name}`, () => pub.estimateGas({ account: account.address, data }));
+    if (est >= GAS_CAP) throw new Error(`${name} necesita ${est} de gas y el tope es ${GAS_CAP}: no se despliega`);
+    const gas = est + est / 100n > GAS_CAP ? GAS_CAP : est + est / 100n;
+    const hash = await wallet.deployContract({ abi, bytecode, args: args as never, gas, nonce: n });
+    const rcpt = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
+    if (rcpt.status !== 'success') throw new Error(`deploy ${name}: la transacción revirtió (${hash})`);
+    const address = getAddress(rcpt.contractAddress!);
+    if (address !== at(n)) throw new Error(`${name} quedó en ${address} y se esperaba ${at(n)}`);
+    log(`deploy ${name} ✓ ${address} gas ${rcpt.gasUsed} (${hash})`);
+    return address;
+  };
+  const ProductImpact = await create('ProductImpact', nftArgs.impact(at(nonce + 1)), nonce);
+  const ProductNFT = await create('ProductNFT', nftArgs.nft(ProductImpact), nonce + 1);
+  writeFileSync(outPath, JSON.stringify({ ...dep, ProductImpact, ProductNFT, productNftStartBlock: startBlock }, null, 2) + '\n');
+  log(`listo. Direcciones en ${outPath}. No requiere permisos en otros contratos; para pagar recompensas, transfiere REC o TKLN a ProductNFT.`);
+}
+
+async function verifyNft() {
+  const d = JSON.parse(readFileSync(outPath, 'utf8')) as Record<string, string>;
+  if (!d.ProductNFT || !d.ProductImpact) throw new Error('ProductNFT/ProductImpact no figuran en el archivo de despliegue');
+  const deployer = (JSON.parse(readFileSync(depPath.replace(/\.json$/, '.accounts.json'), 'utf8')) as Record<string, Address>).deployer!;
+  let bad = 0;
+  const check = (label: string, ok: boolean) => {
+    if (!ok) bad++;
+    log(`${ok ? '✓' : '✗'} ${label}`);
+  };
+  const read = <T>(key: string, fn: string, args: unknown[] = []) =>
+    retry(`${key}.${fn}`, () => pub.readContract({ address: d[key] as Address, abi: artifact(key).abi, functionName: fn, args } as never)) as Promise<T>;
+  const points = async (key: string, fn: string, target: string) =>
+    check(`${key}.${fn} = ${target}`, (await read<string>(key, fn)).toLowerCase() === d[target]!.toLowerCase());
+
+  for (const k of ['ProductImpact', 'ProductNFT']) {
+    const code = await retry(`code ${k}`, () => pub.getCode({ address: d[k] as Address }));
+    check(`${k} tiene código (${((code?.length ?? 2) - 2) / 2} bytes)`, !!code && code !== '0x');
+    check(`${k}: admin tiene DEFAULT_ADMIN`, await read<boolean>(k, 'hasRole', [DEFAULT_ADMIN, admin]));
+    check(`${k}: el deployer no es admin`, !(await read<boolean>(k, 'hasRole', [DEFAULT_ADMIN, deployer])));
+  }
+  await points('ProductNFT', 'marketplace', 'ToKleanMarketplace');
+  await points('ProductNFT', 'token', 'ToKleanToken');
+  await points('ProductNFT', 'impact', 'ProductImpact');
+  await points('ProductImpact', 'nft', 'ProductNFT');
+  await points('ProductImpact', 'marketplace', 'ToKleanMarketplace');
+  await points('ProductImpact', 'catalog', 'ToKleanCatalog');
+  await points('ProductImpact', 'registry', 'ToKleanMerchantRegistry');
+  await points('ProductImpact', 'passports', 'CircularProductNFT');
+  await points('ProductImpact', 'batches', 'RecyclingBatchNFT');
+  await points('ProductImpact', 'ideas', 'RecyclingIdeaNFT');
+  check('ProductNFT: admin tiene PAUSER', await read<boolean>('ProductNFT', 'hasRole', [R.PAUSER, admin]));
+  check('ProductNFT: el deployer no es PAUSER', !(await read<boolean>('ProductNFT', 'hasRole', [R.PAUSER, deployer])));
+  check('ProductNFT no está en pausa', !(await read<boolean>('ProductNFT', 'paused')));
+  const share = Number(await read<number>('ProductNFT', 'rewardShareBps'));
+  check(`recompensa = ${share} bps de la comisión (≤ 5000)`, share <= 5000);
+  for (const [id, name] of [[1n, 'TKLN'], [2n, 'REC']] as const) {
+    const bal = await read<bigint>('ToKleanToken', 'balanceOf', [d.ProductNFT, id]);
+    log(`  fondo de recompensas ${name}: ${Number(bal) / 1e18}`);
+  }
+  if (bad) {
+    log(`${bad} comprobación(es) fallida(s)`);
+    process.exit(1);
+  }
+  log('todo coincide');
+}
+
+const run = { 'plan-nft': planNft, 'deploy-nft': deployNft, 'verify-nft': verifyNft, plan, deploy, verify, 'plan-community': planCommunity, 'deploy-community': deployCommunity, 'verify-community': verifyCommunity }[mode as 'plan'];
+if (!run) throw new Error('uso: tsx scripts/deploy-testnet.ts plan|deploy|verify|plan-community|deploy-community|verify-community|plan-nft|deploy-nft|verify-nft');
 run().catch((e) => {
   console.error(`[deploy] ERROR: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);

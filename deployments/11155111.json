@@ -21,5 +21,8 @@
   "productV2StartBlock": 12275972,
   "RuleBook": "0xF5Ac0c0bbc6DFbD5f64Df3A601a7982c7A72792c",
   "ImpactLedger": "0xed921D5fa5B7e20Ead50EB3e172a277ADC32f1aB",
-  "communityStartBlock": 12344703
+  "communityStartBlock": 12344703,
+  "ProductImpact": "0xc27938A97C92D6AEf1D74A805C790554B886664D",
+  "ProductNFT": "0x9FE7e15D250ae6f648B1A08949dFBf5562Ef69Ec",
+  "productNftStartBlock": 12406507
 }

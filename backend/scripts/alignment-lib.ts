@@ -49,6 +49,9 @@ export const LOGGED_CONTRACTS = [
   'LivingProduct',
   'RuleBook',
   'ImpactLedger',
+  'ProductNFT',
+  'ProductImpact',
+  'ToKleanMarketplace',
 ];
 
 export interface Report {

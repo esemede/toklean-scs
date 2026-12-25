@@ -7,9 +7,9 @@ const dep = {
   chainId: 1,
   ToKleanToken: A(1), CircularProductNFT: A(2), ToKleanMerchantRegistry: A(3), ToKleanCatalog: A(4), ToKleanMarketplace: A(5),
   TreeNFT: A(6), RecyclingIdeaNFT: A(7), RecyclingBatchNFT: A(8), CleanupActionNFT: A(9), LivingProduct: A(10),
-  RuleBook: A(11), ImpactLedger: A(12), marketplaceStartBlock: 100, communityStartBlock: 200,
+  RuleBook: A(11), ImpactLedger: A(12), ProductNFT: A(13), ProductImpact: A(14), marketplaceStartBlock: 100, communityStartBlock: 200,
 };
-const logs = [6, 7, 8, 9, 2, 10, 11, 12].map(A).join(',');
+const logs = [6, 7, 8, 9, 2, 10, 11, 12, 13, 14, 5].map(A).join(',');
 const toml = (over: Record<string, string> = {}) => {
   const v: Record<string, string> = {
     CHAIN_ID: '1', TOKLEAN_TOKEN: A(1), CIRCULAR_PRODUCT_NFT: A(2), MERCHANT_REGISTRY: A(3), CATALOG: A(4), MARKETPLACE: A(5),
@@ -26,6 +26,10 @@ describe('checkAlignment', () => {
   it('exige todos los contratos en LOGS_ADDRESSES', () => {
     const r = checkAlignment(toml({ LOGS_ADDRESSES: [6, 7, 8, 9, 2, 10, 11].map(A).join(',') }), dep);
     expect(r.errors.join()).toMatch(/ImpactLedger/);
+  });
+  it.each([['ProductNFT', 13], ['ProductImpact', 14], ['ToKleanMarketplace', 5]] as const)('exige %s en LOGS_ADDRESSES', (name, n) => {
+    const sin = logs.split(',').filter((a) => a !== A(n)).join(',');
+    expect(checkAlignment(toml({ LOGS_ADDRESSES: sin }), dep).errors.join()).toContain(`no incluye ${name}`);
   });
   it('rechaza direcciones desconocidas en LOGS_ADDRESSES', () => {
     expect(checkAlignment(toml({ LOGS_ADDRESSES: `${logs},${A(77)}` }), dep).errors.join()).toMatch(/no está en deployments/);

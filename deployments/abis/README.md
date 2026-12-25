@@ -7,3 +7,4 @@ Un archivo por contrato, generado de los artefactos de Foundry (`out/`) a partir
 
 Aviso: `TreeNFT`, `RecyclingIdeaNFT`, `RecyclingBatchNFT` y `CleanupActionNFT` son contratos **reutilizados** (desplegados antes); sus ABIs salen del código actual y deben contrastarse si dudas.
 Regenerar tras cada despliegue (ver `docs/GUIA-PROYECTO.md`).
+`ProductImpact` y `ProductNFT` aún no están desplegados: su ABI está aquí para el frontend y no figuran en `index.json`.
