@@ -12,7 +12,7 @@ import { listingMetadataSchema, sha256Hex } from '../src/metadata/schema.ts';
 import type { ListingRecord } from '../src/types.ts';
 import type { VaultChain } from '../src/vault/chain.ts';
 import { VaultCipher } from '../src/vault/crypto.ts';
-import { MemoryVaultStore, type VaultStore } from '../src/vault/store.ts';
+import { MemoryVaultStore, type Scope, type VaultStore } from '../src/vault/store.ts';
 import { D1VaultStore } from '../worker/d1-vault-store.ts';
 import { FakeChain, listingMeta, POLICY } from './helpers.ts';
 
@@ -36,6 +36,7 @@ const EDITION = 1;
 const VAULT_KEY = Buffer.alloc(32, 7).toString('base64');
 const HASH = keccak256(toBytes('ipfs://declaracion'));
 const ZERO = '0x0000000000000000000000000000000000000000' as Address;
+const NFT: Scope = { chainId: CHAIN_ID, contract: '0x00000000000000000000000000000000000000ff' };
 
 const seller = privateKeyToAccount(generatePrivateKey());
 const buyer = privateKeyToAccount(generatePrivateKey());
@@ -73,6 +74,11 @@ function fakeChain(unitCount = 3) {
     units: async (_e, units) => units.map((u) => ({ ...state.units[u]! })),
     order: async (id) => state.orders.get(id) ?? null,
     claimedOfOrder: async (id) => state.claimed.get(id) ?? 0,
+    orderStates: async (ids) =>
+      ids.map((id) => {
+        const o = state.orders.get(id);
+        return o ? { status: o.status, qty: o.qty, claimed: state.claimed.get(id) ?? 0 } : null;
+      }),
     isReviewer: async (a) => a.toLowerCase() === admin.address.toLowerCase() || a.toLowerCase() === seller.address.toLowerCase(),
     verifySignature: async (a) => state.contractSigners.has(a.toLowerCase()),
   };
@@ -83,10 +89,14 @@ function fakeChain(unitCount = 3) {
 interface Opts {
   store?: VaultStore;
   vaultKey?: string | undefined;
+  vaultKeyPrevious?: string;
   dep?: Deployment;
   units?: number;
   hidden?: string[];
 }
+
+/** Global: varios `setup` comparten almacén y no deben repetir nonce. */
+let nonces = 0;
 
 function setup(o: Opts = {}) {
   const f = fakeChain(o.units);
@@ -101,14 +111,13 @@ function setup(o: Opts = {}) {
     corsOrigins: ['https://toklean.cl'],
     uploadsPerHour: 10,
     hiddenAccounts: o.hidden,
-    private: { chain: f.chain, store: o.store ?? new MemoryVaultStore(), vaultKey: 'vaultKey' in o ? o.vaultKey : VAULT_KEY },
+    private: { chain: f.chain, store: o.store ?? new MemoryVaultStore(), vaultKey: 'vaultKey' in o ? o.vaultKey : VAULT_KEY, vaultKeyPrevious: o.vaultKeyPrevious },
     now: () => clock.now,
   });
 
-  let n = 0;
   async function headers(who: PrivateKeyAccount, action: SignedAction, id: number, body?: string, over: { expires?: number; nonce?: string; chainId?: number; address?: Address; signature?: Hex } = {}) {
     const expires = over.expires ?? clock.now + 240;
-    const nonce = over.nonce ?? (++n).toString(16).padStart(32, '0');
+    const nonce = over.nonce ?? (++nonces).toString(16).padStart(32, '0');
     const signature =
       over.signature ??
       (await who.signMessage({ message: signedMessage({ action, chainId: over.chainId ?? CHAIN_ID, id, ...(body !== undefined ? { sha256: sha256Hex(body) } : {}), nonce, expires }) }));
@@ -122,6 +131,10 @@ function setup(o: Opts = {}) {
     const body = JSON.stringify({ items: units.map((unit) => ({ unit, key: keys[unit] })) });
     return call('POST', `/v1/vault/${EDITION}`, { body, headers: await headers(who, 'vault.deliver', EDITION, body) });
   };
+  /** Carga las unidades 0..n-1 en tandas del máximo permitido. */
+  const deliverAll = async (n: number) => {
+    for (let s = 0; s < n; s += 10) expect((await deliver(Array.from({ length: Math.min(10, n - s) }, (_, i) => s + i))).status).toBe(200);
+  };
   const reveal = async (orderId: number, who = buyer) => call('POST', `/v1/vault/orders/${orderId}/reveal`, { headers: await headers(who, 'vault.reveal', orderId) });
   const listing = (over: Partial<ListingRecord> = {}): ListingRecord => {
     const l = { id: EDITION, seller: seller.address, status: 'active', metadataHash: f.state.metadataHash, metadataStatus: 'ok', metadata: listingMeta({ production }), ...over } as ListingRecord;
@@ -132,7 +145,7 @@ function setup(o: Opts = {}) {
     const body = JSON.stringify({ decision: 'approved', metadataHash: f.state.metadataHash, ...input });
     return call('POST', `/v1/reviews/${EDITION}`, { body, headers: await headers(who, 'review.submit', EDITION, body) });
   };
-  return { ...f, api, clock, call, headers, deliver, reveal, listing, review, indexer };
+  return { ...f, api, clock, call, headers, deliver, deliverAll, reveal, listing, review, indexer };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -195,7 +208,7 @@ describe.each(stores)('bóveda del QR, almacén %s', (_name, store) => {
     t.state.units[0]!.claimed = true; // alguien más la gastó
     t.state.units[1]!.key = privateKeyToAccount(generatePrivateKey()).address; // rotada sin volver a subir
     expect((await t.reveal(1)).body.units.map((u: any) => u.unit)).toEqual([2, 3]);
-    expect((await t.call('GET', '/v1/vault/1')).body.units.map((u: any) => u.status)).toEqual(['unusable', 'unusable', 'assigned', 'assigned']);
+    expect((await t.call('GET', '/v1/vault/1')).body.units.map((u: any) => u.status)).toEqual(['unusable', 'available', 'assigned', 'assigned']);
 
     t.state.units[2]!.claimed = true;
     t.state.claimed.set(1, 1);
@@ -206,7 +219,7 @@ describe.each(stores)('bóveda del QR, almacén %s', (_name, store) => {
 
   it('salta muchas unidades bajas ya reclamadas con el QR físico', async () => {
     const t = setup({ store: store(), units: 50 });
-    await t.deliver(Array.from({ length: 50 }, (_, i) => i));
+    await t.deliverAll(50);
     for (let i = 0; i < 45; i++) t.state.units[i]!.claimed = true;
     t.order(1);
     expect((await t.reveal(1)).body.units.map((u: any) => u.unit)).toEqual([45]);
@@ -317,12 +330,15 @@ describe('bóveda del QR: adversarial', () => {
     for (const m of ['log', 'error', 'warn'] as const) vi.spyOn(console, m).mockImplementation((...a) => void logs.push(...a));
     const t = setup({ store });
     await t.deliver([0, 1]);
-    const [row] = await store.editionUnits(CHAIN_ID, 1);
+    t.order(1);
+    await t.reveal(1);
+    const [row] = await store.orderUnits(NFT, 1);
     expect(JSON.stringify(row)).not.toContain(t.state.keys[0]!.slice(2));
     const cipher = new VaultCipher(new Uint8Array(32).fill(7));
-    expect(await cipher.open(row!, CHAIN_ID, 1, 0)).toBe(t.state.keys[0]);
-    await expect(cipher.open(row!, CHAIN_ID, 1, 1)).rejects.toThrow();
-    await expect(cipher.open(row!, 137, 1, 0)).rejects.toThrow();
+    expect(await cipher.open(row!, NFT, 1, 0)).toBe(t.state.keys[0]);
+    await expect(cipher.open(row!, NFT, 1, 1)).rejects.toThrow();
+    await expect(cipher.open(row!, { ...NFT, chainId: 137 }, 1, 0)).rejects.toThrow();
+    await expect(cipher.open(row!, { ...NFT, contract: ZERO }, 1, 0)).rejects.toThrow();
 
     store.editionUnits = async () => {
       throw new Error(`fallo con ${t.state.keys[0]}`);
@@ -331,13 +347,173 @@ describe('bóveda del QR: adversarial', () => {
     expect(logs.join(' ')).not.toContain(t.state.keys[0]!.slice(2));
   });
 
-  it('limita por IP', async () => {
+  it('limita por IP (una red IPv6 /64 es un solo cliente)', async () => {
     const t = setup();
-    const ip = { 'cf-connecting-ip': '1.2.3.4' };
+    await t.deliver([0]);
+    t.order(1);
+    const attempt = async (ip: string) => t.call('POST', '/v1/vault/orders/1/reveal', { headers: { ...(await t.headers(buyer, 'vault.reveal', 99999)), 'cf-connecting-ip': ip } });
+    // Firma que no cuadra: gasta el cupo por IP y el de verificaciones de contrato.
+    for (let i = 0; i < 30; i++) expect((await attempt(`2001:db8:0:1::${i}`)).status).toBe(401);
+    expect((await attempt('2001:db8::1:0:0:0:99')).status).toBe(429);
+    for (let i = 0; i < 89; i++) await attempt('2001:db8:0:1::5');
+    const good = async (ip: string) => t.call('POST', '/v1/vault/orders/1/reveal', { headers: { ...(await t.headers(buyer, 'vault.reveal', 1)), 'cf-connecting-ip': ip } });
+    expect((await good('2001:db8:0:1:ffff::1')).status).toBe(429);
+    expect((await good('2001:db8:0:2::1')).status).toBe(200);
+  });
+
+  it('el cupo de ERC-1271 es aparte: agotarlo no afecta a las cuentas normales', async () => {
+    const t = setup();
+    await t.deliver([0]);
+    t.order(1);
     let last = 0;
-    for (let i = 0; i < 121; i++) last = (await t.call('POST', '/v1/vault/orders/1/reveal', { headers: ip })).status;
+    for (let i = 0; i < 501; i++) {
+      const headers = await t.headers(other, 'vault.reveal', 1, undefined, { address: buyer.address, signature: `0x${'ab'.repeat(130)}` });
+      last = (await t.call('POST', '/v1/vault/orders/1/reveal', { headers })).status;
+    }
     expect(last).toBe(429);
-    expect((await t.call('POST', '/v1/vault/orders/1/reveal')).status).toBe(401);
+    expect((await t.reveal(1)).status).toBe(200);
+  });
+
+  it('el cupo global no se gasta sin firma válida ni sin permiso', async () => {
+    const t = setup();
+    await t.deliver([0]);
+    t.order(1);
+    t.listing();
+    for (let i = 0; i < 2001; i++) await t.call('POST', '/v1/vault/orders/1/reveal', { headers: { 'cf-connecting-ip': `2001:db8::${(i % 20).toString(16)}` } });
+    for (let w = 0; w < 40; w++) {
+      const stranger = privateKeyToAccount(generatePrivateKey());
+      for (let i = 0; i < 55; i++) expect((await t.reveal(1, stranger)).status).toBe(403);
+    }
+    expect((await t.reveal(1)).status).toBe(200);
+    expect((await t.review(admin)).status).toBe(201);
+  }, 60_000);
+
+  it('el nonce sólo se consume si hay permiso', async () => {
+    const t = setup();
+    await t.deliver([0]);
+    t.order(1, { buyer: other.address });
+    const h = await t.headers(buyer, 'vault.reveal', 1);
+    expect((await t.call('POST', '/v1/vault/orders/1/reveal', { headers: h })).body.error.code).toBe('not_buyer');
+    t.order(1);
+    expect((await t.call('POST', '/v1/vault/orders/1/reveal', { headers: h })).status).toBe(200);
+    expect((await t.call('POST', '/v1/vault/orders/1/reveal', { headers: h })).body.error.code).toBe('auth_replay');
+  });
+
+  it('carga como máximo 10 unidades por petición', async () => {
+    const t = setup({ units: 11 });
+    expect((await t.deliver(Array.from({ length: 11 }, (_, i) => i))).body.error.code).toBe('invalid_body');
+  });
+
+  it('rota VAULT_KEY: la anterior sólo descifra, y sin ella responde 503', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = new MemoryVaultStore();
+    const next = Buffer.alloc(32, 9).toString('base64');
+    const a = setup({ store, units: 2 });
+    await a.deliver([0]);
+    const open = async (vaultKeyPrevious?: string) => {
+      const b = setup({ store, units: 2, vaultKey: next, vaultKeyPrevious });
+      b.state.units.splice(0, 2, ...a.state.units);
+      b.order(1);
+      return b.reveal(1);
+    };
+    expect((await open()).body.error.code).toBe('vault_unavailable');
+    expect((await open(VAULT_KEY)).body.units[0].key).toBe(a.state.keys[0]);
+  });
+});
+
+describe.each(stores)('bóveda del QR: regresiones, almacén %s', (_name, store) => {
+  it('una unidad retenida por quien reclamó con el QR físico vuelve a quedar libre', async () => {
+    for (const revisits of [true, false]) {
+      const t = setup({ store: store(), units: 2 });
+      await t.deliver([0, 1]);
+      t.order(1);
+      t.order(2, { buyer: other.address });
+      expect((await t.reveal(1)).body.units.map((u: any) => u.unit)).toEqual([0]);
+      t.state.units[1]!.claimed = true;
+      t.state.claimed.set(1, 1);
+      t.order(1, { status: 'completed' });
+      // Libera tanto si el primer comprador vuelve a consultar como si no.
+      if (revisits) expect((await t.reveal(1)).body).toMatchObject({ units: [], missing: 0 });
+      expect((await t.reveal(2, other)).body.units.map((u: any) => u.unit)).toEqual([0]);
+    }
+  });
+
+  it('un reclamo parcial libera el excedente del pedido', async () => {
+    const t = setup({ store: store(), units: 3 });
+    await t.deliver([0, 1, 2]);
+    t.order(1, { qty: 2 });
+    await t.reveal(1);
+    t.state.units[2]!.claimed = true;
+    t.state.claimed.set(1, 1);
+    expect((await t.reveal(1)).body.units.map((u: any) => u.unit)).toEqual([0]);
+    expect((await t.call('GET', '/v1/vault/1')).body).toMatchObject({ assigned: 1 });
+  });
+
+  it('recorre más de 90 pedidos para recuperar unidades', async () => {
+    const t = setup({ store: store(), units: 101 });
+    await t.deliverAll(100);
+    for (let id = 1; id <= 100; id++) {
+      t.order(id);
+      await t.reveal(id);
+      // Cupo por cuenta: 60/h.
+      if (id % 25 === 0) t.clock.now += 3600;
+    }
+    t.order(100, { status: 'refunded' });
+    t.order(101);
+    expect((await t.reveal(101)).body.units.map((u: any) => u.unit)).toEqual([99]);
+  });
+
+  it('una lectura atrasada de la llave no inutiliza la unidad', async () => {
+    const t = setup({ store: store(), units: 1 });
+    await t.deliver([0]);
+    t.order(1);
+    const key = t.state.units[0]!.key;
+    t.state.units[0]!.key = ZERO;
+    expect((await t.reveal(1)).body.error.code).toBe('units_retry');
+    expect((await t.call('GET', '/v1/vault/1')).body.units).toEqual([{ unit: 0, status: 'available' }]);
+    t.state.units[0]!.key = key;
+    expect((await t.reveal(1)).status).toBe(200);
+  });
+
+  it('con demasiadas unidades gastadas pide reintentar y en la siguiente entrega', async () => {
+    const t = setup({ store: store(), units: 120 });
+    for (let s = 0; s < 120; s += 10) {
+      await t.deliver(Array.from({ length: 10 }, (_, i) => s + i));
+      t.clock.now += 100;
+    }
+    for (let i = 0; i < 110; i++) t.state.units[i]!.claimed = true;
+    t.order(1);
+    expect((await t.reveal(1)).body.error.code).toBe('units_retry');
+    expect((await t.reveal(1)).body.units[0].unit).toBe(110);
+  });
+
+  it('otro ProductNFT o Catalog no ve las filas del anterior', async () => {
+    const shared = store();
+    const a = setup({ store: shared, units: 1 });
+    await a.deliver([0]);
+    a.order(1);
+    await a.reveal(1);
+    a.listing();
+    await a.review(admin);
+    const next = '0x00000000000000000000000000000000000000ee' as Address;
+    const b = setup({ store: shared, units: 1, dep: { ...deployment, ProductNFT: next, ToKleanCatalog: next } });
+    expect((await b.call('GET', '/v1/vault/1')).body.digital).toBe(false);
+    expect((await b.deliver([0])).status).toBe(200);
+    b.order(2);
+    expect((await b.reveal(2)).body.units[0].key).toBe(b.state.keys[0]);
+    b.listing();
+    expect((await b.call('GET', '/v1/reviews/1')).body.review).toBeNull();
+  });
+
+  it('los GET públicos tienen caché corta y reveal nunca', async () => {
+    const t = setup({ store: store() });
+    t.listing();
+    await t.deliver([0]);
+    t.order(1);
+    for (const path of ['/v1/vault/1', '/v1/reviews', '/v1/reviews/1']) {
+      expect((await t.call('GET', path)).res.headers.get('cache-control')).toBe('public, max-age=5');
+    }
+    expect((await t.reveal(1)).res.headers.get('cache-control')).toBe('no-store');
   });
 });
 
@@ -399,5 +575,31 @@ describe('declaración de producción', () => {
     expect(parse({ ...production, evidence: [{ label: 'x', uri: 'javascript:alert(1)' }] })).toBe(false);
     expect(parse({ ...production, period: { from: '2026-02-01', to: '2026-01-01' } })).toBe(false);
     expect(parse({ ...production, certified: true })).toBe(false);
+  });
+
+  it('evidencia: sólo ipfs con CID o https a un dominio público, sin caracteres invisibles', () => {
+    const uri = (u: string) => parse({ ...production, evidence: [{ label: 'x', uri: u }] });
+    expect(uri(`ipfs://${'a'.repeat(59)}/boleta.pdf`)).toBe(true);
+    for (const bad of [
+      'https://toklean.cl@evil.example/x',
+      'https://u:p@e.cl/',
+      'https://127.0.0.1/',
+      'https://0x7f.1/',
+      'https://2130706433/',
+      'https://[::1]/',
+      'https://localhost/',
+      'https://localhost./',
+      'https://a.localhost/',
+      'ipfs://../../x',
+      'https://"><img/src=x>',
+      'https://e.cl/\u202Egpj',
+      'http://e.cl/',
+      'javascript:alert(1)',
+    ]) {
+      expect(uri(bad), bad).toBe(false);
+    }
+    for (const label of ['a\u202Efdp', 'a\u200Bb', 'a\u0000b', '\u3164']) {
+      expect(parse({ ...production, evidence: [{ label, uri: 'https://e.cl/' }] }), JSON.stringify(label)).toBe(false);
+    }
   });
 });

@@ -90,6 +90,28 @@ export const signedHeader = (address: Address, expires: number, nonce: string, s
 
 const SIGNED_HEADER = /^ToKlean-Signed (0x[0-9a-fA-F]{40})\.(\d{1,12})\.([0-9a-f]{32})\.(0x(?:[0-9a-fA-F]{2}){1,4096})$/;
 
+/** Valida presencia, forma y vigencia de la cabecera (sin criptografía): se hace antes de gastar cupos. */
+export function parseSignedHeader(header: string | null, nowSeconds: number): { address: Address; expires: number; nonce: string; signature: Hex } {
+  if (!header) throw new AuthError('missing', 'Falta el encabezado Authorization');
+  const m = SIGNED_HEADER.exec(header);
+  if (!m) throw new AuthError('format', 'Authorization debe ser "ToKlean-Signed <dirección>.<expires>.<nonce>.<firma>"');
+  const [, address, exp, nonce, signature] = m as unknown as [string, Address, string, string, Hex];
+  const expires = Number(exp);
+  if (expires < nowSeconds || expires > nowSeconds + MAX_SIGNED_TTL) throw new AuthError('expired', 'La firma venció o su vigencia supera 5 minutos');
+  return { address, expires, nonce, signature };
+}
+
+/** Clave de límite por IP: una red IPv6 /64 cuenta como un solo cliente. */
+export function ipKey(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1); // IPv4 mapeada
+  const [head = '', tail] = ip.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
 /**
  * Comprueba la firma de una petición. Primero EOA (sin red; incluye cuentas EIP-7702) y, si no cuadra, la wallet de
  * contrato (`verifyContract`: ERC-1271/6492). El llamador debe consumir `nonce` para impedir la repetición.
@@ -100,12 +122,7 @@ export async function verifySignedRequest(
   nowSeconds: number,
   verifyContract: (address: Address, message: string, signature: Hex) => Promise<boolean>,
 ): Promise<{ address: Address; nonce: string; expires: number }> {
-  if (!header) throw new AuthError('missing', 'Falta el encabezado Authorization');
-  const m = SIGNED_HEADER.exec(header);
-  if (!m) throw new AuthError('format', 'Authorization debe ser "ToKlean-Signed <dirección>.<expires>.<nonce>.<firma>"');
-  const [, address, exp, nonce, signature] = m as unknown as [string, Address, string, string, Hex];
-  const expires = Number(exp);
-  if (expires < nowSeconds || expires > nowSeconds + MAX_SIGNED_TTL) throw new AuthError('expired', 'La firma venció o su vigencia supera 5 minutos');
+  const { address, expires, nonce, signature } = parseSignedHeader(header, nowSeconds);
   const message = signedMessage({ ...fields, nonce, expires });
   let valid = false;
   if (signature.length === 132) {

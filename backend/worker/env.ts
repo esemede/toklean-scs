@@ -15,6 +15,8 @@ export interface Env {
   KEEPER_PRIVATE_KEY?: string;
   /** Secreto: 32 bytes en base64 que cifran las llaves de la bóveda del QR. Perderlo las deja ilegibles. */
   VAULT_KEY?: string;
+  /** Secreto: clave anterior, sólo para descifrar durante una rotación. */
+  VAULT_KEY_PREVIOUS?: string;
   /** ProductNFT (NFT como producto): activa la bóveda del QR. */
   PRODUCT_NFT?: string;
 
@@ -73,6 +75,7 @@ export interface WorkerConfig {
   pinataJwt?: string;
   pinataApiUrl?: string;
   vaultKey?: string;
+  vaultKeyPrevious?: string;
   keeperKey?: `0x${string}`;
   gateway: string;
   fetchGateways: string[];
@@ -109,6 +112,7 @@ export function readConfig(env: Env): WorkerConfig {
     pinataJwt: base.PINATA_JWT || undefined,
     pinataApiUrl: env.PINATA_API_URL || undefined,
     vaultKey: env.VAULT_KEY || undefined,
+    vaultKeyPrevious: env.VAULT_KEY_PREVIOUS || undefined,
     keeperKey: env.KEEPER_PRIVATE_KEY ? (env.KEEPER_PRIVATE_KEY as `0x${string}`) : undefined,
     gateway: env.IPFS_GATEWAY ?? 'https://gateway.pinata.cloud/ipfs/',
     fetchGateways: csv(env.IPFS_GATEWAYS),

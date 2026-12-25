@@ -45,16 +45,20 @@ expires: <expires>
 | `POST /v1/reviews/:listingId` | `review.submit` | `Registrar revisión de una declaración` | listingId | sí |
 
 - `domain` es literalmente `toklean.cl` (también en previews y desarrollo).
-- `nonce`: 32 caracteres hex en minúscula (16 bytes aleatorios). **De un solo uso**, incluso si la petición falla después de
-  verificar la firma: para reintentar, firma de nuevo.
+- `nonce`: 32 caracteres hex en minúscula (16 bytes aleatorios). **De un solo uso**: se consume cuando la firma y el permiso
+  son válidos, incluso si la petición falla después. Para reintentar, firma siempre de nuevo.
 - `expires`: segundos unix. Debe cumplir `ahora <= expires <= ahora + 300`. Usa `ahora + 240` para tolerar desfase de reloj.
 - El sha256 es el de los bytes enviados (serializa una vez y firma eso mismo).
 - Se aceptan cuentas EOA (incluidas EIP-7702) y wallets de contrato ERC-1271 / ERC-6492.
 
-Todas las respuestas de estas rutas llevan `Cache-Control: no-store`. Errores: `{ "error": { "code", "message", "details"? } }`.
+Los `POST` y los errores llevan `Cache-Control: no-store`; los `GET` públicos, `public, max-age=5`. Errores: `{ "error": { "code", "message", "details"? } }`.
 
 Errores comunes: `401 auth_missing | auth_format | auth_expired | auth_signature | auth_replay`, `429 rate_limited`,
 `400 invalid_json`, `422 invalid_body`, `413 too_large`, `404 not_found`.
+
+Límites por hora (por instancia del Worker): 120 por IP (una red IPv6 /64 cuenta como una), 60 por cuenta y 2000 en total
+(este último sólo lo gastan peticiones con firma y permiso válidos). Las verificaciones de wallets de contrato tienen un cupo
+aparte: 30 por IP y 500 en total.
 
 ## 3. Bóveda del QR
 
@@ -63,7 +67,9 @@ Disponibilidad: sin ProductNFT configurado `404 not_found`; sin `VAULT_KEY` `503
 ### 3.1 `POST /v1/vault/:editionId` (vendedor)
 
 Firma el vendedor de la publicación (`ToKleanCatalog.getListing(editionId).seller`). Las llaves deben estar ya registradas
-on-chain (`setUnitKeys`). Máximo **50 unidades por petición** (una edición mayor se sube en varias). Cuerpo máx. 16 KB.
+on-chain (`setUnitKeys`). Máximo **10 unidades por petición** (una edición mayor se sube en varias, con una firma por
+tanda; ver los límites por hora). El tope acota la CPU del Worker: cada unidad exige derivar su dirección y cifrarla. Cuerpo
+máx. 16 KB.
 
 ```json
 { "items": [ { "unit": 0, "key": "0x<64 hex>" } ] }
@@ -91,7 +97,8 @@ repetidas y llaves mal formadas); `422 unknown_unit` (unidad >= supply o sin lla
 }
 ```
 
-`status`: `available`, `assigned` o `unusable` (llave rotada on-chain sin volver a subirla, o ya reclamada). Sin entregas
+`status`: `available`, `assigned` o `unusable` (ya reclamada). Una llave rotada on-chain sin volver a subirla no se entrega,
+pero sigue figurando como `available` o `assigned`. Sin entregas
 guardadas responde `200` con `digital: false` y ceros (aunque la edición no exista). El estado se actualiza cuando alguien
 intenta revelar: no es una lectura en vivo de la cadena.
 
@@ -115,7 +122,8 @@ Respuesta `200`:
 ```
 
 - `units` trae sólo unidades **aún no reclamadas**, hasta `qty - claimed` (`claimed` = `claimedOfOrder` on-chain). Con todo
-  reclamado devuelve `units: []`.
+  reclamado devuelve `units: []`. Las unidades que el pedido ya no necesita (p. ej. reclamó con el QR físico) vuelven a quedar
+  libres para otros; también las de pedidos reclamados por completo.
 - `missing`: unidades que faltan porque la tienda no subió suficientes. Repite más tarde.
 - Idempotente: repetir (con firma nueva) devuelve las mismas unidades.
 - El enlace de reclamo lo arma el frontend: `https://toklean.cl/nft/reclamar/<editionId>/<unit>#k=<key>`. No lo guardes en
@@ -124,7 +132,9 @@ Respuesta `200`:
   ya la vio conoce la llave: la tienda debería rotarla (`setUnitKeys`) y volver a subirla.
 
 Errores: `403 not_buyer`; `404 not_found` (pedido), `404 no_edition`, `404 no_digital_delivery`;
-`409 order_not_deliverable` (`details = { "status": "paid" }`), `409 units_unavailable` (no queda ninguna para asignar).
+`409 order_not_deliverable` (`details = { "status": "paid" }`), `409 units_unavailable` (no queda ninguna para asignar),
+`409 units_retry` (no se terminó de revisar, o una llave guardada no coincide con la cadena, quizá por un RPC atrasado:
+reintenta más tarde con una firma nueva).
 
 ## 4. Declaración de producción
 
@@ -147,9 +157,9 @@ production?: {
   }[];
   processDescription?: string;            // 1..2000
   evidence: {                             // 0..10 (obligatorio, puede ir [])
-    label: string;                        // 1..80
-    uri: string;                          // ipfs://... o https://..., máx. 256
-  }[];
+    label: string;                        // 1..80, sin caracteres de control, bidi ni invisibles
+    uri: string;                          // máx. 256: ipfs://<CID de 46..100>[/ruta] o https://<dominio público>
+  }[];                                    // https: sin credenciales, sin hosts IP, localhost, .local ni .internal
 }
 ```
 
@@ -207,3 +217,13 @@ Publicaciones **con declaración** (no cerradas, sin cuentas de `HIDDEN_ACCOUNTS
   "counts": { "pending": 1, "approved": 0, "rejected": 0, "needs_info": 0 }
 }
 ```
+
+## 6. Operación
+
+- Las filas de la bóveda quedan ligadas a la dirección de ProductNFT y las revisiones a la del Catalog: tras un redespliegue no
+  se ven las anteriores.
+- Rotar `VAULT_KEY`: guardar la clave anterior en el secreto `VAULT_KEY_PREVIOUS` (sólo descifra) y la nueva en `VAULT_KEY`.
+  Cada fila recuerda con cuál se cifró; las tiendas vuelven a subir sus llaves para pasar a la nueva. No hay recifrado
+  automático.
+- Las lecturas de varias unidades o pedidos se agrupan con Multicall3 (`0xcA11...CA11`); si la red no lo tiene (anvil) se
+  leen una a una.

@@ -109,7 +109,7 @@ function build(env: Env): App {
     uploadsPerHour: cfg.uploadsPerHour,
     logs: logIndex,
     community: communityService,
-    private: { chain: viemVaultChain(client, d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey },
+    private: { chain: viemVaultChain(client, d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey, vaultKeyPrevious: cfg.vaultKeyPrevious },
     // Límite de subidas por isolate (no global): suficiente para frenar abusos simples.
     now: () => Math.floor(Date.now() / 1000),
   });

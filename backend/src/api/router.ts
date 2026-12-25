@@ -77,7 +77,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
   };
 
   const extra = deps.private
-    ? privateRoutes({ ...deps.private, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: deps.deployment.ProductNFT, hidden, now })
+    ? privateRoutes({ ...deps.private, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: deps.deployment.ProductNFT, catalog: deps.deployment.ToKleanCatalog, hidden, now })
     : undefined;
 
   async function route(req: Request, url: URL): Promise<Response> {

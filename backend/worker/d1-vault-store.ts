@@ -1,17 +1,20 @@
 import type { D1Database } from '@cloudflare/workers-types';
-import type { Decision, Review, SealedUnit, VaultRow, VaultStore } from '../src/vault/store.ts';
+import type { Decision, Review, Scope, SealedUnit, UnitState, VaultRow, VaultStore } from '../src/vault/store.ts';
 
-/** D1 admite 100 parámetros por sentencia; se usan 7 por unidad. */
-const ROWS_PER_INSERT = 12;
+/** D1 admite 100 parámetros por sentencia; se usan 9 por unidad. */
+const ROWS_PER_INSERT = 11;
 
-interface UnitRow {
-  edition_id: number;
+interface StateRow {
   unit: number;
   key_address: string;
-  iv: string;
-  ct: string;
   order_id: number | null;
   dead: number;
+}
+interface UnitRow extends StateRow {
+  edition_id: number;
+  iv: string;
+  ct: string;
+  key_id: string;
 }
 interface ReviewRow {
   listing_id: number;
@@ -22,7 +25,8 @@ interface ReviewRow {
   created_at: number;
 }
 
-const toUnit = (r: UnitRow): VaultRow => ({ editionId: r.edition_id, unit: r.unit, keyAddress: r.key_address, iv: r.iv, ct: r.ct, orderId: r.order_id, dead: r.dead !== 0 });
+const toState = (r: StateRow): UnitState => ({ unit: r.unit, keyAddress: r.key_address, orderId: r.order_id, dead: r.dead !== 0 });
+const toUnit = (r: UnitRow): VaultRow => ({ ...toState(r), editionId: r.edition_id, iv: r.iv, ct: r.ct, keyId: r.key_id });
 const marks = (n: number) => Array<string>(n).fill('?').join(',');
 
 export class D1VaultStore implements VaultStore {
@@ -34,71 +38,88 @@ export class D1VaultStore implements VaultStore {
     return r.meta.changes === 1;
   }
 
-  async putUnits(chainId: number, editionId: number, units: SealedUnit[], now: number) {
+  async putUnits(scope: Scope, editionId: number, units: SealedUnit[], now: number) {
     const stmts = [];
     for (let i = 0; i < units.length; i += ROWS_PER_INSERT) {
       const chunk = units.slice(i, i + ROWS_PER_INSERT);
       stmts.push(
         this.db
           .prepare(
-            `INSERT INTO vault_units (chain_id, edition_id, unit, key_address, iv, ct, updated_at) VALUES ${chunk.map(() => `(${marks(7)})`).join(',')}
-             ON CONFLICT(chain_id, edition_id, unit) DO UPDATE SET key_address = excluded.key_address, iv = excluded.iv, ct = excluded.ct, updated_at = excluded.updated_at, dead = 0`,
+            `INSERT INTO vault_units (chain_id, contract, edition_id, unit, key_address, iv, ct, key_id, updated_at) VALUES ${chunk.map(() => `(${marks(9)})`).join(',')}
+             ON CONFLICT(chain_id, contract, edition_id, unit) DO UPDATE SET key_address = excluded.key_address, iv = excluded.iv, ct = excluded.ct, key_id = excluded.key_id, updated_at = excluded.updated_at, dead = 0`,
           )
-          .bind(...chunk.flatMap((u) => [chainId, editionId, u.unit, u.keyAddress, u.iv, u.ct, now])),
+          .bind(...chunk.flatMap((u) => [scope.chainId, scope.contract, editionId, u.unit, u.keyAddress, u.iv, u.ct, u.keyId, now])),
       );
     }
     // `batch` es una transacción: la subida entra entera o no entra.
     await this.db.batch(stmts);
   }
 
-  async editionUnits(chainId: number, editionId: number) {
-    const { results } = await this.db.prepare('SELECT * FROM vault_units WHERE chain_id = ? AND edition_id = ? ORDER BY unit').bind(chainId, editionId).all<UnitRow>();
+  async editionUnits(scope: Scope, editionId: number) {
+    const { results } = await this.db
+      .prepare('SELECT unit, key_address, order_id, dead FROM vault_units WHERE chain_id = ? AND contract = ? AND edition_id = ? ORDER BY unit')
+      .bind(scope.chainId, scope.contract, editionId)
+      .all<StateRow>();
+    return results.map(toState);
+  }
+
+  async orderUnits(scope: Scope, orderId: number) {
+    const { results } = await this.db
+      .prepare('SELECT edition_id, unit, key_address, iv, ct, key_id, order_id, dead FROM vault_units WHERE chain_id = ? AND contract = ? AND order_id = ? ORDER BY unit')
+      .bind(scope.chainId, scope.contract, orderId)
+      .all<UnitRow>();
     return results.map(toUnit);
   }
 
-  async orderUnits(chainId: number, orderId: number) {
-    const { results } = await this.db.prepare('SELECT * FROM vault_units WHERE chain_id = ? AND order_id = ? ORDER BY unit').bind(chainId, orderId).all<UnitRow>();
-    return results.map(toUnit);
-  }
-
-  async assign(chainId: number, editionId: number, orderId: number, target: number) {
+  async assign(scope: Scope, editionId: number, orderId: number, target: number, verified: number[]) {
     // Una sola sentencia: D1 serializa las escrituras, así que dos revelaciones simultáneas no comparten unidad.
+    const mine = 'chain_id = ?2 AND contract = ?6 AND edition_id = ?3 AND dead = 0 AND unit IN (SELECT value FROM json_each(?5))';
     await this.db
       .prepare(
-        `UPDATE vault_units SET order_id = ?1 WHERE chain_id = ?2 AND edition_id = ?3 AND order_id IS NULL AND dead = 0 AND unit IN (
-           SELECT unit FROM vault_units WHERE chain_id = ?2 AND edition_id = ?3 AND order_id IS NULL AND dead = 0 ORDER BY unit
-           LIMIT MAX(0, ?4 - (SELECT COUNT(*) FROM vault_units WHERE chain_id = ?2 AND order_id = ?1 AND dead = 0)))`,
+        `UPDATE vault_units SET order_id = ?1 WHERE ${mine} AND order_id IS NULL AND unit IN (
+           SELECT unit FROM vault_units WHERE ${mine} AND order_id IS NULL ORDER BY unit
+           LIMIT MAX(0, ?4 - (SELECT COUNT(*) FROM vault_units WHERE ${mine} AND order_id = ?1)))`,
       )
-      .bind(orderId, chainId, editionId, target)
+      .bind(orderId, scope.chainId, editionId, target, JSON.stringify(verified), scope.contract)
       .run();
   }
 
-  async markDead(chainId: number, editionId: number, units: number[]) {
-    for (let i = 0; i < units.length; i += 90) {
-      const chunk = units.slice(i, i + 90);
-      await this.db.prepare(`UPDATE vault_units SET dead = 1 WHERE chain_id = ? AND edition_id = ? AND unit IN (${marks(chunk.length)})`).bind(chainId, editionId, ...chunk).run();
-    }
-  }
-
-  async release(chainId: number, orderIds: number[]) {
-    for (let i = 0; i < orderIds.length; i += 90) {
-      const chunk = orderIds.slice(i, i + 90);
-      await this.db.prepare(`UPDATE vault_units SET order_id = NULL WHERE chain_id = ? AND order_id IN (${marks(chunk.length)})`).bind(chainId, ...chunk).run();
-    }
-  }
-
-  async addReview(chainId: number, r: Review) {
+  async keepOnly(scope: Scope, orderId: number, keep: number[]) {
     await this.db
-      .prepare('INSERT INTO reviews (chain_id, listing_id, decision, note, reviewer, metadata_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(chainId, r.listingId, r.decision, r.note, r.reviewer, r.metadataHash, r.createdAt)
+      .prepare('UPDATE vault_units SET order_id = NULL WHERE chain_id = ? AND contract = ? AND order_id = ? AND dead = 0 AND unit NOT IN (SELECT value FROM json_each(?))')
+      .bind(scope.chainId, scope.contract, orderId, JSON.stringify(keep))
       .run();
   }
 
-  async latestReviews(chainId: number, listingId?: number) {
+  async markDead(scope: Scope, editionId: number, units: number[]) {
+    await this.db
+      .prepare('UPDATE vault_units SET dead = 1 WHERE chain_id = ? AND contract = ? AND edition_id = ? AND unit IN (SELECT value FROM json_each(?))')
+      .bind(scope.chainId, scope.contract, editionId, JSON.stringify(units))
+      .run();
+  }
+
+  async release(scope: Scope, orderIds: number[]) {
+    await this.db
+      .prepare('UPDATE vault_units SET order_id = NULL WHERE chain_id = ? AND contract = ? AND order_id IN (SELECT value FROM json_each(?))')
+      .bind(scope.chainId, scope.contract, JSON.stringify(orderIds))
+      .run();
+  }
+
+  async addReview(scope: Scope, r: Review) {
+    await this.db
+      .prepare('INSERT INTO reviews (chain_id, contract, listing_id, decision, note, reviewer, metadata_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(scope.chainId, scope.contract, r.listingId, r.decision, r.note, r.reviewer, r.metadataHash, r.createdAt)
+      .run();
+  }
+
+  async latestReviews(scope: Scope, listingId?: number) {
     const one = listingId === undefined ? '' : ' AND listing_id = ?';
     const { results } = await this.db
-      .prepare(`SELECT * FROM reviews WHERE id IN (SELECT MAX(id) FROM reviews WHERE chain_id = ?${one} GROUP BY listing_id)`)
-      .bind(...(listingId === undefined ? [chainId] : [chainId, listingId]))
+      .prepare(
+        `SELECT listing_id, decision, note, reviewer, metadata_hash, created_at FROM reviews
+         WHERE id IN (SELECT MAX(id) FROM reviews WHERE chain_id = ? AND contract = ?${one} GROUP BY listing_id)`,
+      )
+      .bind(scope.chainId, scope.contract, ...(listingId === undefined ? [] : [listingId]))
       .all<ReviewRow>();
     return new Map<number, Review>(
       results.map((r) => [r.listing_id, { listingId: r.listing_id, decision: r.decision as Decision, note: r.note, reviewer: r.reviewer, metadataHash: r.metadata_hash, createdAt: r.created_at }]),

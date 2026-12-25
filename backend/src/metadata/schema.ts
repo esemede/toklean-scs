@@ -28,6 +28,27 @@ export const ENERGY_SOURCES = ['solar', 'wind', 'hydro', 'grid', 'diesel', 'gaso
 
 const isoDate = z.iso.date();
 
+/** Controles, caracteres de formato (bidi, ancho cero) y rellenos invisibles. */
+const INVISIBLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0]/u;
+const IPFS_EVIDENCE = /^ipfs:\/\/[A-Za-z0-9]{46,100}(\/[^\s]*)?$/;
+
+/** Enlace de evidencia: `ipfs://<cid>` o `https://` a un dominio público, sin credenciales ni hosts IP o locales. */
+function isEvidenceUri(uri: string): boolean {
+  if (/[\s"<>\\`]/.test(uri) || INVISIBLE.test(uri)) return false;
+  if (uri.startsWith('ipfs://')) return IPFS_EVIDENCE.test(uri);
+  if (!uri.startsWith('https://')) return false;
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  // `new URL` normaliza las IPv4 escritas en otras bases; las IPv6 quedan entre corchetes.
+  const host = u.hostname.replace(/\.$/, '');
+  if (u.username || u.password || host.startsWith('[') || /^[\d.]+$/.test(host)) return false;
+  return host.includes('.') && !/\.(localhost|local|internal)$/.test(host);
+}
+
 /** Declaración de producción del lote. Es lo que afirma la tienda: el backend no la comprueba ni descarga la evidencia. */
 export const productionSchema = z.strictObject({
   lotUnits: z.number().int().min(1).max(1_000_000_000),
@@ -47,7 +68,14 @@ export const productionSchema = z.strictObject({
     )
     .max(30),
   processDescription: text(1, 2000).optional(),
-  evidence: z.array(z.strictObject({ label: text(1, 80), uri: z.string().max(256).regex(/^(ipfs|https):\/\/[^\s]+$/, 'usa ipfs:// o https://') })).max(10),
+  evidence: z
+    .array(
+      z.strictObject({
+        label: text(1, 80).refine((s) => !INVISIBLE.test(s), 'sin caracteres invisibles'),
+        uri: z.string().max(256).refine(isEvidenceUri, 'usa ipfs://<cid> o https:// a un dominio público'),
+      }),
+    )
+    .max(10),
 });
 
 export const listingMetadataSchema = z.strictObject({

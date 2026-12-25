@@ -5,23 +5,30 @@
 import type { Address, Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { z } from 'zod';
-import { AuthError, RateLimiter, verifySignedRequest, type SignedAction } from '../auth.ts';
+import { AuthError, ipKey, parseSignedHeader, RateLimiter, verifySignedRequest, type SignedAction } from '../auth.ts';
 import type { Indexer } from '../indexer/indexer.ts';
 import { sha256Hex } from '../metadata/schema.ts';
 import type { UriPolicy } from '../metadata/uri.ts';
 import type { ListingRecord } from '../types.ts';
 import type { VaultChain } from '../vault/chain.ts';
 import { parseVaultKey, VaultCipher } from '../vault/crypto.ts';
-import { DECISIONS, type Review, type VaultRow, type VaultStore } from '../vault/store.ts';
+import { DECISIONS, type Review, type Scope, type VaultRow, type VaultStore } from '../vault/store.ts';
 import { toListingDto } from './dto.ts';
 import { ApiError, json, readBody } from './http.ts';
 
-export const MAX_VAULT_ITEMS = 50;
+/** Cada unidad cuesta derivar una dirección y cifrar: 10 mantiene la CPU acotada en Workers. */
+export const MAX_VAULT_ITEMS = 10;
 const MAX_VAULT_BYTES = 16 * 1024;
 const MAX_REVIEW_BYTES = 8 * 1024;
 const PER_ADDRESS_PER_HOUR = 60;
 const PER_IP_PER_HOUR = 120;
 const GLOBAL_PER_HOUR = 2000;
+/** Verificaciones ERC-1271/6492 (cada una cuesta una llamada al RPC): cupo propio. */
+const CONTRACT_PER_IP_PER_HOUR = 30;
+const CONTRACT_GLOBAL_PER_HOUR = 500;
+const PUBLIC_CACHE = 'public, max-age=5';
+/** Tamaño de cada tanda al revisar qué pedidos ya no necesitan sus unidades. */
+const ORDER_CHUNK = 90;
 /** Unidades libres extra que se comprueban on-chain por vuelta, y vueltas máximas (subrequests acotadas en Workers). */
 const SPARE_CANDIDATES = 20;
 const MAX_ROUNDS = 5;
@@ -31,6 +38,8 @@ export interface PrivateOptions {
   store: VaultStore;
   /** Secreto VAULT_KEY (32 bytes en base64). Sin él, o sin ProductNFT, la bóveda no funciona. */
   vaultKey?: string;
+  /** Clave anterior, sólo para descifrar durante una rotación. */
+  vaultKeyPrevious?: string;
 }
 
 interface Deps extends PrivateOptions {
@@ -38,6 +47,7 @@ interface Deps extends PrivateOptions {
   policy: UriPolicy;
   chainId: number;
   productNft?: string;
+  catalog: string;
   hidden: Set<string>;
   now: () => number;
 }
@@ -83,35 +93,56 @@ export function privateRoutes(deps: Deps) {
   const { chain, store, chainId, indexer, now } = deps;
   const keyBytes = parseVaultKey(deps.vaultKey);
   if (deps.vaultKey && !keyBytes) console.error('[vault] VAULT_KEY inválida (se esperan 32 bytes en base64)');
-  const cipher = keyBytes ? new VaultCipher(keyBytes) : null;
+  const previous = parseVaultKey(deps.vaultKeyPrevious);
+  if (deps.vaultKeyPrevious && !previous) console.error('[vault] VAULT_KEY_PREVIOUS inválida (se esperan 32 bytes en base64)');
+  const cipher = keyBytes ? new VaultCipher(keyBytes, previous) : null;
+  const vault: Scope = { chainId, contract: (deps.productNft ?? '').toLowerCase() };
+  const reviewScope: Scope = { chainId, contract: deps.catalog.toLowerCase() };
   const perIp = new RateLimiter(PER_IP_PER_HOUR);
   const perAddress = new RateLimiter(PER_ADDRESS_PER_HOUR);
   const global = new RateLimiter(GLOBAL_PER_HOUR);
+  const contractPerIp = new RateLimiter(CONTRACT_PER_IP_PER_HOUR);
+  const contractGlobal = new RateLimiter(CONTRACT_GLOBAL_PER_HOUR);
 
   const limited = () => new ApiError(429, 'rate_limited', 'Demasiadas solicitudes, intenta más tarde');
 
-  /** Límite por IP, cuerpo, firma, nonce de un solo uso y límite por cuenta, en ese orden. */
+  /**
+   * Cabecera, límite por IP, cuerpo, firma y límite por cuenta, en ese orden. El llamador comprueba el permiso y
+   * después llama a `commit` (cupo global y nonce de un solo uso) antes de actuar.
+   */
   async function authorize(req: Request, action: SignedAction, id: number, maxBytes: number) {
     const t = now();
-    const ip = req.headers.get('cf-connecting-ip');
-    if ((ip && !perIp.take(ip, t)) || !global.take('*', t)) throw limited();
+    const header = req.headers.get('authorization');
+    const asApiError = (e: unknown) => (e instanceof AuthError ? new ApiError(401, `auth_${e.code}`, e.message) : e);
+    try {
+      parseSignedHeader(header, t);
+    } catch (e) {
+      throw asApiError(e);
+    }
+    const raw = req.headers.get('cf-connecting-ip');
+    const ip = raw ? ipKey(raw) : null;
+    if (ip && !perIp.take(ip, t)) throw limited();
     const body = maxBytes ? await readBody(req, maxBytes) : new Uint8Array();
+    let throttled = false;
     let signed;
     try {
-      signed = await verifySignedRequest(
-        req.headers.get('authorization'),
-        { action, chainId, id, ...(maxBytes ? { sha256: sha256Hex(body) } : {}) },
-        t,
-        chain.verifySignature,
-      );
+      signed = await verifySignedRequest(header, { action, chainId, id, ...(maxBytes ? { sha256: sha256Hex(body) } : {}) }, t, async (a, message, signature) => {
+        if ((ip && !contractPerIp.take(ip, t)) || !contractGlobal.take('*', t)) {
+          throttled = true;
+          return false;
+        }
+        return chain.verifySignature(a, message, signature);
+      });
     } catch (e) {
-      if (e instanceof AuthError) throw new ApiError(401, `auth_${e.code}`, e.message);
-      throw e;
+      throw throttled ? limited() : asApiError(e);
     }
     const address = signed.address.toLowerCase() as Address;
-    if (!(await store.useNonce(`${address}:${signed.nonce}`, signed.expires, t))) throw new ApiError(401, 'auth_replay', 'Esta firma ya se usó');
     if (!perAddress.take(address, t)) throw limited();
-    return { address, body };
+    const commit = async () => {
+      if (!global.take('*', t)) throw limited();
+      if (!(await store.useNonce(`${address}:${signed.nonce}`, signed.expires, t))) throw new ApiError(401, 'auth_replay', 'Esta firma ya se usó');
+    };
+    return { address, body, commit };
   }
 
   function requireVault(): VaultCipher {
@@ -122,12 +153,13 @@ export function privateRoutes(deps: Deps) {
 
   async function deliver(req: Request, editionId: number) {
     const box = requireVault();
-    const { address, body } = await authorize(req, 'vault.deliver', editionId, MAX_VAULT_BYTES);
+    const { address, body, commit } = await authorize(req, 'vault.deliver', editionId, MAX_VAULT_BYTES);
     const { items } = parseBody(deliverBody, body);
 
     const listing = await chain.listing(editionId);
     if (!listing) throw notFound('Publicación inexistente');
     if (!same(listing.seller, address)) throw new ApiError(403, 'not_seller', 'Sólo el vendedor de la publicación puede cargar sus QR');
+    await commit();
     const edition = await chain.edition(editionId);
     if (!edition) throw new ApiError(404, 'no_edition', 'La publicación no tiene edición NFT');
     const outside = items.find((i) => i.unit >= edition.supply);
@@ -146,65 +178,90 @@ export function privateRoutes(deps: Deps) {
       if (BigInt(unit.key) === 0n) throw new ApiError(422, 'unknown_unit', 'La unidad no tiene llave registrada on-chain', { unit: item.unit });
       if (!same(unit.key, keyAddress)) throw new ApiError(422, 'key_mismatch', 'La llave no coincide con la registrada on-chain', { unit: item.unit });
       if (unit.claimed) throw new ApiError(409, 'unit_claimed', 'La unidad ya fue reclamada', { unit: item.unit });
-      sealed.push({ unit: item.unit, keyAddress, ...(await box.seal(item.key, chainId, editionId, item.unit)) });
+      sealed.push({ unit: item.unit, keyAddress, ...(await box.seal(item.key, vault, editionId, item.unit)) });
     }
-    await store.putUnits(chainId, editionId, sealed, now());
+    await store.putUnits(vault, editionId, sealed, now());
     return json({ editionId, stored: sealed.length, units: sealed.map((u) => u.unit) });
   }
 
   async function status(editionId: number) {
     requireVault();
-    const rows = await store.editionUnits(chainId, editionId);
+    const rows = await store.editionUnits(vault, editionId);
     const units = rows.map((r) => ({ unit: r.unit, status: r.dead ? 'unusable' : r.orderId === null ? 'available' : 'assigned' }));
     const count = (s: string) => units.filter((u) => u.status === s).length;
-    return json({ editionId, chainId, digital: rows.length > 0, total: rows.length, assigned: count('assigned'), available: count('available'), units });
+    return json({ editionId, chainId, digital: rows.length > 0, total: rows.length, assigned: count('assigned'), available: count('available'), units }, {}, PUBLIC_CACHE);
   }
 
   async function reveal(req: Request, orderId: number) {
     const box = requireVault();
-    const { address } = await authorize(req, 'vault.reveal', orderId, 0);
+    const { address, commit } = await authorize(req, 'vault.reveal', orderId, 0);
 
     const order = await chain.order(orderId);
     if (!order) throw notFound('Pedido inexistente');
     if (!same(order.buyer, address)) throw new ApiError(403, 'not_buyer', 'Sólo la wallet que compró puede ver este QR');
+    await commit();
     if (order.status !== 'shipped' && order.status !== 'completed') {
       // Reembolsado o resuelto por el árbitro: las unidades vuelven a quedar libres.
-      if (order.status === 'refunded' || order.status === 'resolved') await store.release(chainId, [orderId]);
+      if (order.status === 'refunded' || order.status === 'resolved') await store.release(vault, [orderId]);
       throw new ApiError(409, 'order_not_deliverable', 'El pedido no permite ver el QR', { status: order.status });
     }
     const editionId = order.listingId;
     if (!(await chain.edition(editionId))) throw new ApiError(404, 'no_edition', 'La publicación no tiene edición NFT');
-    if ((await store.editionUnits(chainId, editionId)).length === 0) throw new ApiError(404, 'no_digital_delivery', 'La tienda no cargó QR digitales');
+    if ((await store.editionUnits(vault, editionId)).length === 0) throw new ApiError(404, 'no_digital_delivery', 'La tienda no cargó QR digitales');
 
     const claimed = await chain.claimedOfOrder(orderId);
     const target = Math.max(0, order.qty - claimed);
     let usable: VaultRow[] = [];
     let released = false;
-    // Contrasta con la cadena las unidades del pedido y las libres candidatas antes de asignar; las que ya no sirven
-    // (reclamadas o con la llave rotada) se descartan.
+    /** Se agotaron las vueltas sin terminar de revisar. */
+    let unfinished = true;
+    /** Reclamadas o con la llave distinta on-chain: no sirven en esta petición. Sólo las reclamadas se guardan así. */
+    const bad = new Set<number>();
+    let mismatched = false;
+    // Contrasta con la cadena las unidades del pedido y las libres candidatas antes de asignar.
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      const rows = (await store.editionUnits(chainId, editionId)).filter((r) => !r.dead);
+      const rows = (await store.editionUnits(vault, editionId)).filter((r) => !r.dead && !bad.has(r.unit));
       const held = rows.filter((r) => r.orderId === orderId);
-      const free = rows.filter((r) => r.orderId === null).slice(0, Math.max(0, target - held.length) + SPARE_CANDIDATES);
-      const candidates = [...held, ...free];
+      const spare = target > 0 ? Math.max(0, target - held.length) + SPARE_CANDIDATES : 0;
+      const candidates = [...held, ...rows.filter((r) => r.orderId === null).slice(0, spare)];
       const onchain = candidates.length ? await chain.units(editionId, candidates.map((r) => r.unit)) : [];
-      const good = new Set<number>();
-      const dead: number[] = [];
-      candidates.forEach((r, i) => (onchain[i]!.claimed || !same(onchain[i]!.key, r.keyAddress) ? dead.push(r.unit) : good.add(r.unit)));
-      if (dead.length) await store.markDead(chainId, editionId, dead);
-      await store.assign(chainId, editionId, orderId, target);
-      usable = (await store.orderUnits(chainId, orderId)).filter((r) => !r.dead && good.has(r.unit));
-      if (usable.length >= target) break;
-      if (dead.length) continue;
-      if (released || !(await releaseDeadOrders(editionId, orderId))) break;
+      const good: number[] = [];
+      const spent: number[] = [];
+      const before = bad.size;
+      candidates.forEach((r, i) => {
+        if (onchain[i]!.claimed) spent.push(r.unit);
+        else if (same(onchain[i]!.key, r.keyAddress)) return void good.push(r.unit);
+        else mismatched = true;
+        bad.add(r.unit);
+      });
+      // Reclamada no tiene vuelta atrás; una llave distinta puede ser un RPC atrasado o una resubida en curso.
+      if (spent.length) await store.markDead(vault, editionId, spent);
+      await store.assign(vault, editionId, orderId, target, good);
+      usable = (await store.orderUnits(vault, orderId)).filter((r) => !r.dead && good.includes(r.unit));
+      if (usable.length >= target) {
+        unfinished = false;
+        break;
+      }
+      if (bad.size > before) continue;
+      if (released || !(await releaseDeadOrders(editionId, orderId))) {
+        unfinished = false;
+        break;
+      }
       released = true;
     }
-    usable = usable.slice(0, target);
-    if (target > 0 && usable.length === 0) throw new ApiError(409, 'units_unavailable', 'No quedan unidades digitales para este pedido');
+    if (usable.length >= target) {
+      usable = usable.slice(0, target);
+      // Lo que sobra (p. ej. reclamó con el QR físico) vuelve a quedar libre.
+      await store.keepOnly(vault, orderId, usable.map((r) => r.unit));
+    }
+    if (target > 0 && usable.length === 0) {
+      if (unfinished || mismatched) throw new ApiError(409, 'units_retry', 'Aún no se pudo asignar tu QR: reintenta en unos minutos');
+      throw new ApiError(409, 'units_unavailable', 'No quedan unidades digitales para este pedido');
+    }
 
     let units;
     try {
-      units = await Promise.all(usable.map(async (r) => ({ editionId, unit: r.unit, key: await box.open(r, chainId, editionId, r.unit) })));
+      units = await Promise.all(usable.map(async (r) => ({ editionId, unit: r.unit, key: await box.open(r, vault, editionId, r.unit) })));
     } catch {
       console.error(`[vault] no se pudo descifrar la edición ${editionId} (¿cambió VAULT_KEY?)`);
       throw new ApiError(503, 'vault_unavailable', 'La entrega digital no está disponible');
@@ -212,14 +269,25 @@ export function privateRoutes(deps: Deps) {
     return json({ orderId, listingId: order.listingId, editionId, chainId, qty: order.qty, claimed, missing: target - units.length, units });
   }
 
-  /** Libera las unidades de pedidos que on-chain ya se reembolsaron. Devuelve si liberó alguna. */
+  /**
+   * Libera las unidades de pedidos que ya no las necesitan (reembolsados, resueltos o reclamados por completo).
+   * Recorre todos los pedidos con unidades, por tandas. Devuelve si liberó alguna.
+   */
   async function releaseDeadOrders(editionId: number, currentOrder: number): Promise<boolean> {
-    const rows = await store.editionUnits(chainId, editionId);
-    const holders = [...new Set(rows.flatMap((r) => (r.orderId !== null && r.orderId !== currentOrder && !r.dead ? [r.orderId] : [])))].slice(0, 90);
-    const orders = await Promise.all(holders.map((id) => chain.order(id)));
-    const gone = holders.filter((_, i) => orders[i]?.status === 'refunded' || orders[i]?.status === 'resolved');
-    if (gone.length) await store.release(chainId, gone);
-    return gone.length > 0;
+    const rows = await store.editionUnits(vault, editionId);
+    const holders = [...new Set(rows.flatMap((r) => (r.orderId !== null && r.orderId !== currentOrder && !r.dead ? [r.orderId] : [])))];
+    let freed = false;
+    for (let i = 0; i < holders.length; i += ORDER_CHUNK) {
+      const chunk = holders.slice(i, i + ORDER_CHUNK);
+      const states = await chain.orderStates(chunk);
+      const gone = chunk.filter((_, j) => {
+        const o = states[j];
+        return !!o && (o.status === 'refunded' || o.status === 'resolved' || o.claimed >= o.qty);
+      });
+      if (gone.length) await store.release(vault, gone);
+      freed ||= gone.length > 0;
+    }
+    return freed;
   }
 
   function reviewView(listing: ListingRecord, review: Review | undefined) {
@@ -237,30 +305,31 @@ export function privateRoutes(deps: Deps) {
   async function getReview(listingId: number) {
     const listing = indexer.state.listings[listingId];
     if (!listing) throw notFound('Publicación inexistente');
-    return reviewView(listing, (await store.latestReviews(chainId, listingId)).get(listingId));
+    return reviewView(listing, (await store.latestReviews(reviewScope, listingId)).get(listingId));
   }
 
   async function submitReview(req: Request, listingId: number) {
-    const { address, body } = await authorize(req, 'review.submit', listingId, MAX_REVIEW_BYTES);
+    const { address, body, commit } = await authorize(req, 'review.submit', listingId, MAX_REVIEW_BYTES);
     const input = parseBody(reviewBody, body);
     if (!(await chain.isReviewer(address))) throw new ApiError(403, 'not_reviewer', 'Sólo un administrador o verificador puede revisar');
     const onchain = await chain.listing(listingId);
     if (!onchain) throw notFound('Publicación inexistente');
     // Separación de funciones: nadie revisa su propia declaración.
     if (same(onchain.seller, address)) throw new ApiError(403, 'self_review', 'No puedes revisar tu propia publicación');
+    await commit();
     if (!same(onchain.metadataHash, input.metadataHash)) throw new ApiError(409, 'metadata_changed', 'La publicación cambió: vuelve a revisarla');
     const listing = indexer.state.listings[listingId];
     if (!listing || listing.metadataStatus === 'pending' || !same(listing.metadataHash, input.metadataHash)) {
       throw new ApiError(409, 'not_indexed', 'La publicación aún se está procesando');
     }
     if (!listing.metadata?.production) throw new ApiError(422, 'no_declaration', 'La publicación no declara su producción');
-    await store.addReview(chainId, { listingId, decision: input.decision, note: input.note, reviewer: address, metadataHash: input.metadataHash, createdAt: now() });
+    await store.addReview(reviewScope, { listingId, decision: input.decision, note: input.note, reviewer: address, metadataHash: input.metadataHash, createdAt: now() });
     return json(await getReview(listingId), { status: 201 });
   }
 
   async function listReviews(params: Record<string, string>) {
     const q = reviewsQuery.parse(params);
-    const reviews = await store.latestReviews(chainId);
+    const reviews = await store.latestReviews(reviewScope);
     const all = Object.values(indexer.state.listings)
       .filter((l) => l.metadata?.production && l.status !== 'closed' && !deps.hidden.has(l.seller.toLowerCase()))
       .sort((a, b) => b.id - a.id)
@@ -270,7 +339,7 @@ export function privateRoutes(deps: Deps) {
     const matching = q.status ? all.filter((x) => x.view.status === q.status) : all;
     const offset = q.cursor ? Number(q.cursor) : 0;
     const items = matching.slice(offset, offset + q.limit).map(({ record, view }) => ({ ...view, listing: toListingDto(record, indexer.state, deps.policy) }));
-    return json({ items, total: matching.length, nextCursor: offset + q.limit < matching.length ? String(offset + q.limit) : null, counts });
+    return json({ items, total: matching.length, nextCursor: offset + q.limit < matching.length ? String(offset + q.limit) : null, counts }, {}, PUBLIC_CACHE);
   }
 
   async function dispatch(req: Request, path: string, params: Record<string, string>): Promise<Response | null> {
@@ -283,7 +352,7 @@ export function privateRoutes(deps: Deps) {
     if (m && get) return status(Number(m[1]));
     m = /^\/v1\/reviews\/(\d{1,9})$/.exec(path);
     if (m && post) return submitReview(req, Number(m[1]));
-    if (m && get) return json(await getReview(Number(m[1])));
+    if (m && get) return json(await getReview(Number(m[1])), {}, PUBLIC_CACHE);
     if (path === '/v1/reviews' && get) return listReviews(params);
     return null;
   }

@@ -223,7 +223,7 @@ Plantilla completa en `backend/.env.example`.
 | `CONFIRMATIONS` | No (2) | Bloques de confirmación antes de indexar |
 | `UPLOADS_PER_HOUR` | No (60) | Cuota de subidas por cuenta |
 | `KEEPER_PRIVATE_KEY` | No | Clave del keeper. Paga gas: usa una cuenta dedicada |
-| `VAULT_KEY` | No | 32 bytes en base64 (`openssl rand -base64 32`): cifra la bóveda del QR. Sin ella `/v1/vault` responde 503. Si se pierde o cambia, las llaves guardadas quedan ilegibles |
+| `VAULT_KEY` | No | 32 bytes en base64 (`openssl rand -base64 32`): cifra la bóveda del QR. Sin ella `/v1/vault` responde 503. Si se pierde, las llaves guardadas quedan ilegibles. Para rotarla: la anterior en `VAULT_KEY_PREVIOUS` (sólo descifra) |
 | `KEEPER_AUTO_RELEASE`, `KEEPER_AUTO_WITHDRAW` | No (`false`) | Activan las acciones del keeper |
 | `MAX_CHUNKS_PER_RUN`, `MAX_ENRICH_PER_RUN` | No (5, 20) | Límites por ejecución del cron (Workers) |
 | `LOGS_ADDRESSES`, `LOGS_START_BLOCK` | No (juntas) | Contratos cuyos logs se indexan para el frontend y primer bloque (§5.2). Si falta una, el Worker no arranca |
@@ -333,7 +333,7 @@ Un Worker con la API y un cron cada minuto, una base D1 para el índice y Pinata
 
 Un solo comando, idempotente y multiplataforma (Node, sin bash). Las credenciales de Cloudflare vienen de
 `npx wrangler login` o de `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`; los secretos, de variables de entorno
-(nunca argumentos): `RPC_URL` (obligatoria, https), `PINATA_JWT`, `KEEPER_PRIVATE_KEY` y `VAULT_KEY` (opcionales).
+(nunca argumentos): `RPC_URL` (obligatoria, https), `PINATA_JWT`, `KEEPER_PRIVATE_KEY`, `VAULT_KEY` y `VAULT_KEY_PREVIOUS` (opcionales).
 
 ```bash
 cd backend

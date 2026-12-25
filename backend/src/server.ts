@@ -78,7 +78,7 @@ export async function start(config: Config, log: (m: string) => void = console.l
   const api = createApi({
     indexer, chain: reader, store, deployment, policy, corsOrigins: config.CORS_ORIGINS,
     uploadsPerHour: config.UPLOADS_PER_HOUR,
-    private: { chain: viemVaultChain(client, deployment), store: new MemoryVaultStore(), vaultKey: config.VAULT_KEY } });
+    private: { chain: viemVaultChain(client, deployment), store: new MemoryVaultStore(), vaultKey: config.VAULT_KEY, vaultKeyPrevious: config.VAULT_KEY_PREVIOUS } });
   const server = createServer(toNodeListener(api));
   await new Promise<void>((resolve) => server.listen(config.PORT, config.HOST, resolve));
   const address = server.address();
