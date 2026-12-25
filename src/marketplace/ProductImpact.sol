@@ -176,8 +176,12 @@ contract ProductImpact is AccessControl {
         // Un producto con pasaporte en custodia se vende una vez: más unidades nunca podrían reclamarse.
         if (l.hasProduct && supply != 1) revert SupplyMustBeOne();
         if (passportId == 0) {
-            if (ideaId != 0 && ideas.getIdea(ideaId).status == RecyclingIdeaNFT.IdeaStatus.Rejected) {
-                revert IdeaRejected(ideaId);
+            if (ideaId != 0) {
+                // Omitir el pasaporte que la publicación sí tiene no puede servir para atribuirle una idea ajena.
+                if (l.hasProduct) revert IdeaMismatch(l.productTokenId, ideaId);
+                if (ideas.getIdea(ideaId).status == RecyclingIdeaNFT.IdeaStatus.Rejected) {
+                    revert IdeaRejected(ideaId);
+                }
             }
             return ideaId;
         }
@@ -192,8 +196,10 @@ contract ProductImpact is AccessControl {
         }
         if (passportImpact[passportId].recycledGrams == 0) revert MaterialsNotDeclared(passportId);
         // Un pasaporte ya vendido (en LivingProduct o de un comprador) describe el producto de otra persona.
+        // Que lo tenga el catálogo no basta: puede ser por otra publicación. `nftEscrowed` sólo es cierto mientras lo
+        // custodia por ésta (se apaga al cerrarla o venderla) y arriba ya se exigió que el pasaporte sea el suyo.
         address holder = passports.ownerOf(passportId);
-        if (l.hasProduct ? holder != address(catalog) : holder != merchant && holder != p.manufacturer) {
+        if (l.hasProduct ? !l.nftEscrowed : holder != merchant && holder != p.manufacturer) {
             revert PassportNotInCustody(passportId);
         }
         if (ideaId != 0 && ideaId != p.inspiredByIdea) revert IdeaMismatch(passportId, ideaId);

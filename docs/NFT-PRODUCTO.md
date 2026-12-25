@@ -48,9 +48,10 @@ digest = claimDigest(editionId, unitIndex, wallet)
 ## 2. Reglas
 
 - **Vínculo con el pasaporte.** Debe estar certificado, con materiales declarados y no vinculado antes (una vez en toda su vida).
-  Lo debe tener la tienda, el fabricante o, si la publicación lleva el pasaporte en custodia, el catálogo por esa publicación
-  (en ese caso `supply` = 1).
-- **Idea.** Sin pasaporte: debe existir y no estar rechazada. Con pasaporte: es la que lo inspiró; se puede omitir, no cambiar.
+  Si la publicación lleva pasaporte, sólo vale el suyo, mientras el catálogo lo custodie **por esa publicación** (cerrada o
+  vendida ya no sirve) y con `supply` = 1. Si no lleva, lo debe tener la tienda o el fabricante.
+- **Idea.** Con pasaporte: es la que lo inspiró; se puede omitir, no cambiar. Sin pasaporte: debe existir y no estar rechazada.
+  Si la publicación lleva pasaporte y la edición lo omite (`passportId` = 0), `ideaId` también debe ser 0 (`IdeaMismatch`).
 - **Reclamo.** Exige pedido propio, de esa publicación y `Completed`, más la firma del QR. Ni el QR sin compra ni la compra sin
   QR bastan. Un pedido reembolsado, en disputa o `Resolved` por el árbitro **no** permite reclamar.
 - **Impacto.** Cada unidad acredita 1/`supply` del pasaporte, a la baja. Es intransferible aunque el NFT se venda. Si el
@@ -144,8 +145,8 @@ Medido el 2026-12-25 con `eth_estimateGas` en Sepolia (tope 16.777.216):
 
 | Contrato | Runtime | Gas |
 |---|---|---|
-| `ProductImpact` | 7.528 bytes | 12.230.363 |
-| `ProductNFT` | 9.885 bytes | 16.098.491 |
+| `ProductImpact` | 7.545 bytes | 12.256.866 |
+| `ProductNFT` | 9.885 bytes | 16.098.503 |
 
 Después: fondear `ProductNFT` con REC o TKLN, y añadir los dos contratos al frontend y al indexador.
 
@@ -153,13 +154,23 @@ Después: fondear `ProductNFT` con REC o TKLN, y añadir los dos contratos al fr
 
 - **La mezcla de materiales es una declaración del fabricante.** El pasaporte no guarda sus lotes, sólo los emite en eventos. El
   contrato impide inventar masa (suma exacta, lotes propios, tope por lote de lo realmente consumido), pero un fabricante puede
-  cruzar lotes entre productos suyos. `MaterialsDeclared` se puede contrastar con `MaterialUsed`; conviene que el backend avise
-  si difieren.
+  cruzar lotes entre productos suyos, incluidos los de un producto **rechazado**. Probado: un pasaporte de 8 kg de PET declarado
+  con el aluminio de un producto rechazado sale con 48.000 g de CO2e en vez de 7.200. El backend debe comparar
+  `MaterialsDeclared` con `MaterialUsed` y la interfaz no mostrar el CO2e si difieren.
+- **Un pasaporte puede acabar en dos ventas.** Si se vincula a una publicación sin pasaporte en custodia, su dueño puede después
+  publicarlo en el catálogo y venderlo a otra persona: un comprador recibe la edición y el impacto; el otro, el pasaporte (y su
+  gemelo de `LivingProduct`). El impacto no se acredita dos veces. Recomendado: vender piezas con pasaporte siempre con el
+  pasaporte en custodia, y avisar en la interfaz si `editionOfPassport(passportId)` es distinto de 0 y de la publicación que se ve.
+- **La tienda puede cambiar la llave después de cobrar.** Con el pedido `Completed` el comprador ya no puede abrir disputa, y sin
+  la llave vigente no puede reclamar. La interfaz debe comprobar **antes de confirmar la recepción** que la dirección de la llave
+  del QR coincide con `units(edición, unidad).key`; eso detecta un QR falso, no un cambio posterior (queda en `UnitKeysSet`).
+- **Los pedidos anteriores a la edición también cuentan.** Crear una edición sobre una publicación con ventas `Completed` permite
+  a esos compradores reclamar y cobrar recompensa del fondo. Cada pedido sigue limitado a la mitad de su comisión, pero el fondo
+  puede agotarse antes: fondéalo poco a poco.
 - **`supply` no se compara con el stock.** Si la tienda vende más unidades que `supply`, o no registra las llaves, esos
   compradores no pueden reclamar. La interfaz debe avisar.
-- **El QR prueba posesión de la llave, no del producto.** La tienda la conoce y puede cambiarla antes del reclamo. Si otro
-  comprador de la misma edición ve tu QR, puede gastar su cupo en tu unidad; la tienda lo resuelve reemplazando la llave de la
-  unidad que quede libre.
+- **El QR prueba posesión de la llave, no del producto.** La tienda la conoce. Si otro comprador de la misma edición ve tu QR,
+  puede gastar su cupo en tu unidad; la tienda lo resuelve reemplazando la llave de la unidad que quede libre.
 - **La edición se crea sin acuñar.** El token nace en el reclamo del comprador; la tienda no recibe NFT ni puede venderlo en
   mercados externos antes.
 - **Vincular el pasaporte es definitivo**, aunque la publicación se cierre sin ventas.

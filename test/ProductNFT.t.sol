@@ -515,6 +515,58 @@ contract ProductNFTTest is ProductNFTBase {
         vm.stopPrank();
     }
 
+    /// @dev M-1 de la auditoría: una publicación cerrada recuerda su pasaporte; no puede vincularlo mientras lo custodia
+    ///      el catálogo por la publicación de otra tienda.
+    function test_ClosedListingCannotHijackAPassportListedByAnotherStore() public {
+        _approveMerchant(manufacturer);
+        (uint256 p, uint256 batchId) = _passport(manufacturer, 8_000, 0);
+        vm.startPrank(manufacturer);
+        impact.declareMaterials(p, _input(batchId, 8_000));
+        products.approve(address(catalog), p);
+        uint256 old = catalog.createListing(ToKleanCatalog.Kind.Product, TKN, 1 ether, 1, META, true, p);
+        catalog.closeListing(old);
+        impact.authorizeMerchant(p, seller);
+        // tampoco cuando el pasaporte ya volvió a su dueño
+        vm.expectRevert(abi.encodeWithSelector(ProductImpact.PassportNotInCustody.selector, p));
+        nft.createEdition(old, 1, NFT_URI, 0, p);
+        products.transferFrom(manufacturer, seller, p);
+        vm.stopPrank();
+        uint256 live = _listProduct(p, 100 ether);
+        assertEq(products.ownerOf(p), address(catalog));
+
+        vm.prank(manufacturer);
+        vm.expectRevert(abi.encodeWithSelector(ProductImpact.PassportNotInCustody.selector, p));
+        nft.createEdition(old, 1, NFT_URI, 0, p);
+        assertEq(impact.editionOfPassport(p), 0);
+
+        _edition(live, 1, 0, p);
+        assertEq(impact.editionOfPassport(p), live);
+    }
+
+    function test_SoldListingCannotLinkItsPassportAfterwards() public {
+        uint256 p = _declared(seller, 8_000);
+        uint256 id = _listProduct(p, 10 ether);
+        _completed(id, 1);
+        vm.prank(seller);
+        vm.expectRevert(abi.encodeWithSelector(ProductImpact.PassportNotInCustody.selector, p));
+        nft.createEdition(id, 1, NFT_URI, 0, p);
+    }
+
+    /// @dev B-4 de la auditoría: omitir el pasaporte de la publicación no sirve para atribuirle otra idea.
+    function test_OmittingTheListedPassportCannotDeclareAForeignIdea() public {
+        vm.prank(alice);
+        uint256 ideaId = ideas.proposeIdea("ajena", "x", keccak256("z"), URI);
+        uint256 p = _declared(seller, 8_000);
+        uint256 id = _listProduct(p, 1 ether);
+        vm.startPrank(seller);
+        vm.expectRevert(abi.encodeWithSelector(ProductImpact.IdeaMismatch.selector, p, ideaId));
+        nft.createEdition(id, 1, NFT_URI, ideaId, 0);
+        nft.createEdition(id, 1, NFT_URI, 0, 0); // sin pasaporte ni idea sí
+        vm.stopPrank();
+        assertEq(nft.getEdition(id).ideaId, 0);
+        assertEq(impact.editionOfPassport(p), 0);
+    }
+
     function test_ManufacturerAsMerchantNeedsNoAuthorization() public {
         _approveMerchant(manufacturer);
         (uint256 p, uint256 batchId) = _passport(manufacturer, 8_000, 0);
