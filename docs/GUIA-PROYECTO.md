@@ -97,17 +97,17 @@ Bloques de inicio: economía/marketplace/producto v2 = 12275972; comunidad = 123
 Detalle de matriz y rotación de atestadores: `docs/WALLETS.md`. **Los roles se vuelven a leer en la cadena antes de cada despliegue.**
 Saldos aproximados de cuentas de agentes: ~0,004 ETH cada una (alcanza para repetir el flujo de humo ~5 veces).
 
-## 6. Estado de lo construido (2026-12-16)
+## 6. Estado de lo construido (2026-12-29)
 
 | Área | Estado |
 |---|---|
-| Contratos nuevos + redespliegue Sepolia | Hecho y con roles verificados |
-| Marketplace (tienda, panel de vendedor, personalización, métricas) | Producción; tienda del admin aprobada; listing #1 visible |
-| Pasaporte v2 + LivingProduct (QR 90/10) | Desplegado; flujo lote→pasaporte→certificación probado en Sepolia (11 pasos OK) |
-| Comunidad (RuleBook/ImpactLedger) | Contratos desplegados con emisión apagada; Worker y página `/comunidad` en producción |
-| Frontend | `main` = `3a9e94d` (PR #25), Pages OK |
-| Backend | gateways IPFS de respaldo (Pinata primero, 10 s) + `includePending`; desplegado (Worker `c50e4e0f`) |
-| Factores de energía | Propuesta Renewable=40, Grid=240 en `docs/FACTORES-ENERGIA.md`; **sin firmar**, serie SEN leída de una captura, falta confirmar con la API de la CNE |
+| Contratos | 18 en Sepolia; los últimos `ProductImpact` `0xc27938A97C92D6AEf1D74A805C790554B886664D` y `ProductNFT` `0x9FE7e15D250ae6f648B1A08949dFBf5562Ef69Ec` |
+| Marketplace, comunidad, `/admin`, rediseño UX | En producción |
+| NFT como producto, QR digital, producción declarada, certificaciones | En producción; **falta probar con wallet real** |
+| Correo del dominio | Reenvío activo (`hola@`, `hi@`, `contacto@`) y envío por Resend configurado en DNS |
+| Factores de energía | Propuesta en `docs/FACTORES-ENERGIA.md`; sin firmar (`setFactor`) |
+
+Secretos añadidos: `VAULT_KEY` (secreto del Worker; **guardar copia**). Variable `HIDDEN_ACCOUNTS` (cuentas de prueba).
 
 ## 7. Secretos y credenciales: **dónde viven** (nunca los valores)
 
@@ -148,13 +148,12 @@ Hosts permitidos agregados: `ethereum-sepolia-rpc.publicnode.com`, `api.cloudfla
 
 ## 11. Pendientes (orden sugerido)
 
-1. **Aprobar y desplegar** el Worker con gateways IPFS de respaldo (Pinata primero, límite 10 s por gateway, `MAX_ENRICH_PER_RUN` ≈ 8) y estado "procesando" en el frontend.
-2. **Factores de energía:** confirmar serie SEN (API CNE), decidir alcance (ciclo de vida vs operacional), publicar tabla en IPFS (CID+hash en docs) y que el admin firme `setFactor(0,40)` y `setFactor(1,240)`.
-3. **Prueba completa con wallet real:** faucet → comprar EcoMaceta → envío → confirmar → reclamo por QR (`LivingProduct`).
-4. Indexar `FactorUpdated`; documentar fuente del umbral 2000 g/kg (`cumplimiento`).
-5. **Antes de producción:** H7 (restar puntos/REC por fraude tardío), H8 (tope de puntos por productor/época, bond, compuerta del comité), pausa propia, **auditoría externa**, Timelock/Safe como admin, PINATA_JWT a Secret, revisar dominios Reown, rotar la cuenta del comité (se imprimieron por error 20 caracteres de su clave de testnet; riesgo bajo).
-6. Gobernanza v2, sistema de plugins (PluginRegistry, SDK, conector InvenTree/inventario propio), presupuesto REC por época (`contador` propone; tú apruebas; luego `MINTER_ROLE` al ImpactLedger).
-7. Administración: cambiar rama por defecto de `toklean-scs` a `main`; **revocar token de Cloudflare**.
+1. Copia de `VAULT_KEY` en un gestor de contraseñas y respaldo de D1 (la bóveda y las revisiones no salen de la cadena).
+2. Prueba con wallet real: producción declarada, revisión, NFT, QR digital, reclamo. Medir CPU del Worker al cargar 10 llaves.
+3. Factores de energía y de CO2e: verificar fuentes; el admin firma `setFactor` desde `/admin/factores`.
+4. Secretos de GitHub para `deploy-worker.yml` (§11b); **revocar el token amplio de Cloudflare**.
+5. CSP en modo Report-Only; `pnpm audit` del frontend.
+6. **Antes de mainnet:** auditoría externa, Safe + Timelock, H7/H8 de comunidad, umbral de 2000 g/kg con fuente, rotar la cuenta del comité.
 
 ## 11b. CI/CD y secretos de GitHub (backend)
 
