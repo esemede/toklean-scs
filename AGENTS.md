@@ -1,5 +1,7 @@
 # AGENTS.md – ToKlean (contratos, backend del marketplace y despliegues)
 
+> **Agentes:** empiecen por [`CLAUDE.md`](CLAUDE.md) y [`docs/MAPA-PROYECTO.md`](docs/MAPA-PROYECTO.md).
+
 > **ACTUALIZACIÓN 2026-12-16:** el estado vigente (despliegue Sepolia, cuentas, roles, producción, pendientes) está en [`docs/GUIA-PROYECTO.md`](docs/GUIA-PROYECTO.md). Donde este archivo la contradiga (direcciones, cuentas, token de Cloudflare), manda esa guía.
 
 Guía para agentes y colaboradores. Describe el sistema completo, dónde vive cada pieza, cómo se prueba y cómo se

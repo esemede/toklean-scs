@@ -60,12 +60,9 @@ mensajes al usuario); los identificadores de código van en inglés.
 estado se relee del contrato) y sirve la API y `/v1/logs`; el frontend lee la API y la cadena, y firma con la wallet del usuario. Los archivos
 (imágenes, evidencias) van a IPFS vía Pinata. Los metadatos se verifican contra el hash guardado on-chain.
 
-**Estado a la fecha de esta definición.** Marketplace, tienda personalizable y métricas del vendedor están en producción. El **pasaporte de producto v2**
-(energía por tipo, `EnergyFactors`) y el **producto vivo 90/10** (`LivingProduct`) están implementados y probados en las ramas de trabajo pero
-**sin desplegar**; el frontend de esa rama no puede fusionarse a `main` hasta desplegar esos contratos (ABI distinto).
-
-**Dónde está la verdad (léela antes de actuar):** `AGENTS.md` (arquitectura, configuración y despliegue) y `CONTEXT.md` (estado, historial,
-incidentes, runbooks y pendientes) en la raíz de cada repositorio; `docs/WALLETS.md` (roles y custodia) en `toklean-scs`.
+**Antes de actuar** lee `CLAUDE.md` (cómo operar) y `docs/MAPA-PROYECTO.md` (archivos por funcionalidad) de `toklean-scs`. Para explorar usa
+`graphify update .` y luego `graphify explain` / `graphify path` (instalación y uso en `CLAUDE.md`). El estado actual está en `docs/GUIA-PROYECTO.md`;
+`AGENTS.md` describe la arquitectura y `CONTEXT.md` la historia. Roles y custodia: `docs/WALLETS.md`.
 
 **Reglas de oro (aplican a todos)**
 1. **Piensa antes de actuar; simplicidad; cambios quirúrgicos; criterios verificables.** Declara supuestos, haz el cambio mínimo y demuestra que funciona
