@@ -64,7 +64,7 @@ arrancar el backend (en el Worker, toda la API): pruébalo antes de desplegar.
 | resto (p. ej. `amenity=recycling` sin `recycling_type`) | `otro` |
 
 ## Caché y límites
-- Los datos están en D1 (`map_points`, `map_sources`; migración `0005`). Cada instancia del Worker guarda en memoria las
+- Los datos están en D1 (`map_points`, `map_sources`; migraciones `0005` y `0006`). Cada instancia del Worker guarda en memoria las
   últimas 30 celdas durante 10 minutos.
 - Lecturas a D1 (celdas sin copia en memoria): 20 por IP y 200 en total por hora, **por instancia**.
 - `map_cache` (migración `0004`, caché de la antigua consulta a Overpass) queda sin uso; no se borra para poder volver
@@ -76,25 +76,55 @@ arrancar el backend (en el Worker, toda la API): pruébalo antes de desplegar.
 - `scripts/osm-filter.py` (pyosmium) selecciona `amenity=recycling|waste_transfer_station`, `shop=scrap_yard`,
   `industrial=recycling|scrap_yard`, `craft`/`man_made` que contenga `recycl`. Vías y relaciones: centro de su caja.
   `scripts/import-osm.ts` aplica el saneado de `src/map/normalize.ts` y genera `map-points.sql` y `summary.json`.
-- Sin datos personales: no se leen correos; se descartan textos con `@`, celulares chilenos y operadores que no se
-  reconozcan como organización. El nombre del lugar se conserva y podría contener el nombre de una persona.
-- El SQL es idempotente: inserta un lote nuevo, lo activa sólo si llegó completo y borra el anterior. Menos de 100
-  puntos aborta la importación. Cada punto escribe unas 6 filas (tabla e índices, alta y baja): vigilar la cuota diaria
-  de D1 (100.000 filas escritas en el plan gratuito).
-- Workflow `.github/workflows/import-osm.yml`: lunes y manual, sólo sobre `main`, entorno `production`.
+- Sin datos personales: no se leen las etiquetas de correo; se descarta cualquier texto (también nombre, horario,
+  dirección, sitio web y materiales) que contenga un correo o un celular chileno, y los operadores que no se reconozcan
+  como organización. El nombre del lugar podría contener el nombre de una persona.
+- El SQL es idempotente: inserta un lote nuevo y lo activa sólo si llegó completo. Conserva el lote vigente y el
+  anterior; los demás se borran.
+- Topes: menos de 100 puntos (`--min-points`, entero >= 1) o más de 10.000 (fijo) no generan SQL. Si el número de
+  puntos varía más de ±40 % respecto al lote vigente, la carga falla con `NOT NULL constraint failed: map_sources.batch`
+  y se sigue sirviendo el vigente; para aceptarlo, revisar el porqué y relanzar a mano con `allow_big_change`
+  (`--allow-big-change` en local).
+- Cada punto escribe unas 6 filas (tabla e índices, alta y baja): vigilar la cuota diaria de D1 (100.000 filas
+  escritas en el plan gratuito).
+- Workflow `.github/workflows/import-osm.yml` (lunes y manual, sólo sobre `main`): el job `build` no tiene entorno ni
+  secretos y publica el artefacto `map-points` (`map-points.sql`, `summary.json`); el job `load`, en un runner limpio
+  con sólo wrangler (`backend/tools/wrangler`), aplica las migraciones pendientes y carga.
+
+### Secretos
+| Entorno de GitHub | Secretos | Permisos del token |
+|---|---|---|
+| `production-d1` (import-osm, job `load`) | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | sólo D1:Edit |
+| `production` (deploy-worker) | los mismos nombres, con otro token | ver la cabecera de `deploy-worker.yml` |
+
+`production-d1` hay que crearlo antes de la primera ejecución, limitado a la rama `main`. El job `build` no usa secretos.
+El permiso D1:Edit alcanza a toda la base (no sólo al mapa): revisar el artefacto si se exige aprobación.
+
+### Orden de la primera puesta en marcha
+1. Crear `production-d1` y sus secretos.
+2. Ejecutar `import-osm` (aplica las migraciones y carga). El Worker anterior sigue funcionando: las tablas son nuevas.
+3. Ejecutar `deploy-worker`. El mapa arranca ya con datos.
 - Otra fuente: añadir filas con otro `source` y su fila en `map_sources`; el Worker hoy sólo sirve `osm` y habrá que
   ampliar la consulta y la atribución.
 
 A mano, desde `backend/` (lo remoto modifica producción: requiere aprobación). La API responde 503 hasta que haya una
-importación, así que el orden es migrar, cargar y después desplegar:
+importación, así que el orden es migrar, cargar y después desplegar. El entorno Python usa
+`scripts/requirements-osm.txt` (Linux x86_64; en otro sistema, `pip install osmium==4.4.0`):
 ```bash
-python3 -m venv ~/.venvs/osm && ~/.venvs/osm/bin/pip install osmium==4.4.0
+python3 -m venv ~/.venvs/osm && ~/.venvs/osm/bin/pip install --require-hashes --only-binary :all: -r scripts/requirements-osm.txt
 OSM_PYTHON=~/.venvs/osm/bin/python pnpm map:import --out /tmp/osm
 pnpm exec wrangler d1 migrations apply toklean-marketplace --remote
 pnpm exec wrangler d1 execute toklean-marketplace --remote --file /tmp/osm/map-points.sql
 pnpm worker:release --keep-secrets
 ```
 En local, cambiar `--remote` por `--local` (sin el despliegue).
+
+## Volver al lote anterior
+Con aprobación del usuario. Intercambia el lote vigente y el anterior (repetirlo deshace el cambio; la memoria del
+Worker dura 10 minutos). La próxima importación vuelve a reemplazarlo: desactivar antes el workflow si el origen sigue mal.
+```bash
+pnpm exec wrangler d1 execute toklean-marketplace --remote --command "UPDATE map_sources SET batch = previous_batch, data_date = previous_data_date, previous_batch = batch, previous_data_date = data_date WHERE source = 'osm' AND previous_batch IS NOT NULL"
+```
 
 ## Retirar un punto
 Corregirlo en OpenStreetMap y relanzar `import-osm` (el extracto tarda hasta un día en reflejarlo). Si urge, con

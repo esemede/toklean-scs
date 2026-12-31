@@ -1,5 +1,5 @@
 """Extrae de un archivo OSM (.pbf) los elementos de reciclaje como JSON por línea, con la forma que entiende
-`src/map/normalize.ts`. Lo llama `scripts/import-osm.ts` con `python3 -I`; requiere `pip install osmium`.
+`src/map/normalize.ts`. Lo llama `scripts/import-osm.ts` con `python3 -I`; requiere `scripts/requirements-osm.txt`.
 
 Uso: osm-filter.py <extracto> <salida.jsonl>
 Sólo salen las etiquetas de la lista (nada de correos ni otros datos de contacto). Para vías y relaciones el punto es

@@ -7,7 +7,7 @@ import { cellOf } from '../src/map/cell.ts';
 import { cleanText, limitItems, MAX_ITEMS, MAX_ITEMS_BYTES, toItem } from '../src/map/normalize.ts';
 import { parseRegions } from '../src/map/region.ts';
 import { CACHE_SECONDS, MapService, STALE_AFTER_SECONDS, type MapServiceOptions } from '../src/map/service.ts';
-import { buildSql, toImportItem } from '../scripts/import-osm-lib.ts';
+import { assertPointCount, buildSql, hasPersonalData, MAX_POINTS, MIN_POINTS, parseMinPoints, toImportItem } from '../scripts/import-osm-lib.ts';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 const DATE = 1_800_000_000;
@@ -17,7 +17,7 @@ const item = (id: number, tags: Record<string, string> = { amenity: 'recycling',
 /** D1 sobre SQLite en memoria, con la migración real. */
 function database() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../worker/migrations/0005_map_points.sql', import.meta.url), 'utf8'));
+  for (const m of ['0005_map_points', '0006_map_previous_batch']) db.exec(readFileSync(new URL(`../worker/migrations/${m}.sql`, import.meta.url), 'utf8'));
   const statement = (sql: string, args: any[] = []) => ({
     bind: (...a: any[]) => statement(sql, a),
     all: () => ({ results: db.prepare(sql).all(...args) }),
@@ -128,6 +128,45 @@ describe('importación', () => {
     expect(toImportItem(node(3, { phone: '987654321' }))!.phone).toBeNull();
   });
 
+  it.each([
+    '+56 9 8765 4321', '+56987654321', '56987654321', '987654321', '9 8765 4321', '09 8765 4321', '+56-9-8765-4321',
+    '+56.9.8765.4321', '(+56 9) 8765 4321', '+56 (9) 87654321', '+56 (0) 9 8765 4321', '0056 9 8765 4321', '(9) 8765-4321',
+    '9\u00a08765\u20134321', '+56 9 87\u200b65 4321', '９８７６５４３２１', 'Cel: 98765432 1', 'https://wa.me/56987654321',
+    '+56 2 2345 6789; +56 9 8765 4321', 'juan@x.cl', 'juan＠x.cl', 'https://x.cl/?m=juan%40x.cl', 'juan (at) x.cl',
+    'juan [arroba] x punto cl', 'juan arroba x.cl',
+  ])('detecta datos personales: %s', (v) => expect(hasPersonalData(v)).toBe(true));
+
+  it.each([
+    '+56 2 2345 6789', '+56 32 225 4000', '600 123 4567', 'Mo-Fr 09:00-18:00; Sa 09:00-13:00', 'Av. Matta 987, Santiago',
+    'Punto limpio @'.replace('@', 'arroba'), 'https://www.facebook.com/profile.php?id=100069123456789',
+  ])('no confunde con datos personales: %s', (v) => expect(hasPersonalData(v)).toBe(false));
+
+  it('limpia todos los textos, incluidos nombre, horario, dirección, sitio y materiales', () => {
+    const r = toImportItem(node(1, {
+      name: 'Acopio Don Pepe 9 8765 4321',
+      opening_hours: 'Mo-Fr 09:00-18:00 "avisar al +56987654321"',
+      'addr:street': '9 8765',
+      'addr:housenumber': '4321',
+      operator: 'Reciclajes ventas@x.cl',
+      website: 'https://wa.me/56987654321',
+      'contact:website': 'https://ejemplo.cl',
+      'recycling:987654321': 'yes',
+      'recycling:paper': 'yes',
+    }))!;
+    expect(r).toMatchObject({ name: null, openingHours: null, address: null, operator: null, website: 'https://ejemplo.cl/', materials: ['paper'] });
+    // Un número partido por el recorte del nombre tampoco se cuela.
+    expect(toImportItem(node(2, { name: `${'x'.repeat(110)} 9 8765 4321` }))!.name).toBeNull();
+  });
+
+  it('valida --min-points y los topes', () => {
+    expect(parseMinPoints(undefined)).toBe(MIN_POINTS);
+    expect(parseMinPoints('1')).toBe(1);
+    for (const bad of ['', 'abc', '0', '-1', '1.5', '1e3', 'NaN']) expect(() => parseMinPoints(bad)).toThrow('--min-points');
+    expect(() => assertPointCount(99, 100)).toThrow('mínimo');
+    expect(() => assertPointCount(MAX_POINTS + 1, 1)).toThrow('máximo');
+    expect(() => assertPointCount(MAX_POINTS, 1)).not.toThrow();
+  });
+
   const ids = (db: InstanceType<typeof DatabaseSync>) => db.prepare('SELECT id FROM map_points ORDER BY id').all().map((r) => r.id);
 
   it('es idempotente, reemplaza la capa y respeta otras fuentes', () => {
@@ -136,8 +175,10 @@ describe('importación', () => {
     load([item(1), item(2)]);
     load([item(1), item(2)]);
     expect(ids(db)).toEqual(['node/1', 'node/2', 'node/9']);
-    load([item(3, { name: "O'Higgins; --" })], DATE + 100);
-    expect(ids(db)).toEqual(['node/3', 'node/9']);
+    load([item(3, { name: "O'Higgins; --" }), item(4)], DATE + 100);
+    load([item(5), item(6)], DATE + 100);
+    // Queda el vigente y el anterior; el de antes se borra.
+    expect(ids(db)).toEqual(['node/3', 'node/4', 'node/5', 'node/6', 'node/9']);
     expect(db.prepare("SELECT data_date FROM map_sources WHERE source = 'osm'").get()).toEqual({ data_date: DATE + 100 });
   });
 
@@ -148,9 +189,34 @@ describe('importación', () => {
     const statements = sql.split(/;\n/).filter((s) => s.trim());
     expect(Math.max(...statements.map((s) => Buffer.byteLength(s)))).toBeLessThan(60_000);
     expect(statements.length).toBeGreaterThan(3);
-    // Se pierde el primer INSERT: el lote anterior sigue activo.
-    for (const s of statements.slice(1)) db.exec(s);
-    expect(ids(db)).toEqual(['node/1']);
+    // Se pierde el primer INSERT: falla y el lote anterior sigue activo.
+    expect(() => {
+      for (const s of statements.slice(1)) db.exec(s);
+    }).toThrow('NOT NULL');
+    expect(db.prepare('SELECT data_date FROM map_sources').get()).toEqual({ data_date: DATE });
+  });
+
+  const many = (n: number) => Array.from({ length: n }, (_, i) => item(i + 1));
+
+  it('aborta si varía más de ±40 % respecto al vigente, salvo con allowBigChange', () => {
+    const { db, load } = database();
+    load(many(10));
+    for (const n of [5, 15]) expect(() => load(many(n), DATE + n)).toThrow('NOT NULL');
+    expect(db.prepare('SELECT data_date FROM map_sources').get()).toEqual({ data_date: DATE });
+    load(many(14), DATE + 1);
+    load(many(9), DATE + 2); // 14 -> 9 es -36 %
+    db.exec(buildSql('osm', DATE + 3, many(2), { allowBigChange: true }).sql);
+    expect(db.prepare('SELECT data_date FROM map_sources').get()).toEqual({ data_date: DATE + 3 });
+  });
+
+  it('la vuelta atrás documentada recupera el lote anterior', async () => {
+    const { db, load, store } = database();
+    load([item(1)]);
+    load([item(2)], DATE + 100);
+    const doc = readFileSync(new URL('../../docs/API-MAPA.md', import.meta.url), 'utf8');
+    db.exec(/--command "(UPDATE map_sources [^"]+)"/.exec(doc)![1]!);
+    const served = await store.points(cellOf(-33.45, -70.66), 10);
+    expect(served).toMatchObject({ dataDate: DATE, items: [{ id: 'node/1' }] });
   });
 });
 
@@ -172,14 +238,15 @@ describe('GET /v1/map/points', () => {
   });
 
   it('sólo devuelve la celda y su margen: primero los que no son contenedores y los más cercanos', async () => {
-    const { get, load } = setup();
-    load([
+    const { get, db } = setup();
+    const layer = [
       item(1, { amenity: 'recycling', recycling_type: 'container' }, -33.5, -70.7),
       item(2, { amenity: 'recycling', recycling_type: 'centre' }, -33.79, -70.99),
       item(3, { amenity: 'recycling', recycling_type: 'centre' }, -33.51, -70.7),
       item(4, {}, -33.9, -70.7),
       item(5, {}, -33.5, -70.3),
-    ]);
+    ];
+    db.exec(buildSql('osm', DATE, layer, { allowBigChange: true }).sql);
     expect((await get(Q)).body.items.map((i: any) => i.id)).toEqual(['node/3', 'node/2', 'node/1']);
   });
 

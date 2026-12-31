@@ -1,0 +1,19 @@
+# Python de scripts/osm-filter.py: cierre completo de dependencias con hashes (CPython 3.11-3.13, Linux x86_64).
+#   pip install --require-hashes --only-binary :all: -r scripts/requirements-osm.txt
+# Al actualizar: `pip download` por versión de Python y `sha256sum` de cada rueda.
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+charset-normalizer==3.5.3 \
+    --hash=sha256:2a6f937e0b70133d1f826d0a253331b6fe1a4c874808cc12e16f2fb8177042f4 \
+    --hash=sha256:656b9744bac4493561d28b56d7d646afd7a8471254ef7004d849aa8368020037 \
+    --hash=sha256:e5e4785d8a0adeadfbdf75f4efc357911842674651cbafd7e97f69b11ec3cbc6
+idna==3.22 \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+osmium==4.4.0 \
+    --hash=sha256:082229ca13ebd099b863cddec0416e4fea485ea594b9a5191ebef8963b5fd9e0 \
+    --hash=sha256:6666491c9eba8f5f51d30ee7d146494d8c4affbe13f7edf384ad08313fd17b30 \
+    --hash=sha256:ecafde45fe14ee68ac6090745b797aecc907dc7daa2ea4d33ebd568b37aa9733
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+urllib3==2.8.1 \
+    --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435

@@ -2,9 +2,11 @@
  * Importa los puntos de reciclaje de Chile desde el extracto de Geofabrik (ODbL) y genera el SQL para D1.
  * No escribe en ninguna base: el SQL se aplica con `wrangler d1 execute` (docs/API-MAPA.md).
  *
- *   pnpm map:import --out <dir> [--pbf <archivo ya descargado>]
+ *   pnpm map:import --out <dir> [--pbf <archivo ya descargado>] [--min-points <n>] [--allow-big-change]
  *
- * Necesita `curl` y Python con `pip install osmium` (OSM_PYTHON=/ruta/al/venv/bin/python). Una sola descarga por
+ * `--allow-big-change` permite que el SQL active un lote que varíe más de ±40 % respecto al vigente.
+ *
+ * Necesita `curl` y Python con `scripts/requirements-osm.txt` (OSM_PYTHON=/ruta/al/venv/bin/python). Una sola descarga por
  * ejecución, comprobada con el .md5 que publica Geofabrik; programar como mucho una vez por semana.
  */
 import { spawnSync } from 'node:child_process';
@@ -14,15 +16,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { buildSql, toImportItem } from './import-osm-lib.ts';
+import { assertPointCount, buildSql, parseMinPoints, toImportItem } from './import-osm-lib.ts';
 
 const URL_EXTRACT = 'https://download.geofabrik.de/south-america/chile-latest.osm.pbf';
 const USER_AGENT = 'toklean-map/1.0 (+https://toklean.cl)';
-/** Menos puntos que esto indica un extracto o un filtro roto: no se genera SQL. */
-const MIN_POINTS = 100;
 
-const { values } = parseArgs({ options: { out: { type: 'string' }, pbf: { type: 'string' }, 'min-points': { type: 'string' } } });
+const { values } = parseArgs({ options: { out: { type: 'string' }, pbf: { type: 'string' }, 'min-points': { type: 'string' }, 'allow-big-change': { type: 'boolean' } } });
 if (!values.out) throw new Error('falta --out <dir>');
+const minPoints = parseMinPoints(values['min-points']);
 const outDir = resolve(values.out);
 const work = mkdtempSync(join(tmpdir(), 'osm-import-'));
 
@@ -74,14 +75,15 @@ try {
     categories[item.category] = (categories[item.category] ?? 0) + 1;
     if (element.rm) metropolitana++;
   }
-  if (total < Number(values['min-points'] ?? MIN_POINTS)) throw new Error(`sólo ${total} puntos: no se genera SQL`);
+  assertPointCount(new Set(items.map((i) => i.id)).size, minPoints);
 
-  const { sql, batch } = buildSql('osm', dataDate, items);
+  const { sql, batch } = buildSql('osm', dataDate, items, { allowBigChange: values['allow-big-change'] });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'map-points.sql'), sql);
   const summary = {
     extractDate: new Date(dataDate * 1000).toISOString(),
     batch,
+    allowBigChange: values['allow-big-change'] ?? false,
     total,
     categories,
     // `null` si el extracto no trae el límite CL-RM.
