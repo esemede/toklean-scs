@@ -111,7 +111,7 @@ export class MapService {
     } catch (e) {
       if (this.failedAt.size > 1000) this.failedAt.clear();
       this.failedAt.set(cell.key, this.now());
-      this.opts.log?.(`mapa: falló la consulta a Overpass (${e instanceof Error ? e.name : 'error'})`);
+      this.opts.log?.(`mapa: falló la consulta a Overpass (${e instanceof Error ? `${e.name}: ${e.message.slice(0, 80)}` : 'error'})`);
       return null;
     }
     this.failedAt.delete(cell.key);
