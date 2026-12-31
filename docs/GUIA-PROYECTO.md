@@ -104,6 +104,7 @@ Saldos aproximados de cuentas de agentes: ~0,004 ETH cada una (alcanza para repe
 | Contratos | 18 en Sepolia; los últimos `ProductImpact` `0xc27938A97C92D6AEf1D74A805C790554B886664D` y `ProductNFT` `0x9FE7e15D250ae6f648B1A08949dFBf5562Ef69Ec` |
 | Marketplace, comunidad, `/admin`, rediseño UX | En producción |
 | NFT como producto, QR digital, producción declarada, certificaciones | En producción; **falta probar con wallet real** |
+| Mapa del reciclaje (`/mapa`) | En producción (2026-12-31): 1.028 puntos de Chile desde el extracto de OpenStreetMap (Geofabrik) en D1; mapa base OpenFreeMap; importación semanal `import-osm.yml` (entorno `production-d1`) |
 | Correo del dominio | Reenvío activo (`hola@`, `hi@`, `contacto@`) y envío por Resend configurado en DNS |
 | Factores de energía | Propuesta en `docs/FACTORES-ENERGIA.md`; sin firmar (`setFactor`) |
 
@@ -148,6 +149,7 @@ Hosts permitidos agregados: `ethereum-sepolia-rpc.publicnode.com`, `api.cloudfla
 
 ## 11. Pendientes (orden sugerido)
 
+0. Mapa: revisar por qué `deploy-worker` no desplegó; enviar `docs/SOLICITUD-MMA.md`; fijar las actions por SHA; validar el SQL en el job de carga; evaluar la capa RETC (`docs/FUENTES-MAPA.md`); validar `docs/REP-MATERIALES.md`.
 1. Copia de `VAULT_KEY` en un gestor de contraseñas y respaldo de D1 (la bóveda y las revisiones no salen de la cadena).
 2. Prueba con wallet real: producción declarada, revisión, NFT, QR digital, reclamo. Medir CPU del Worker al cargar 10 llaves.
 3. Factores de energía y de CO2e: verificar fuentes; el admin firma `setFactor` desde `/admin/factores`.
