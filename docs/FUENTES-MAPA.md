@@ -1,52 +1,60 @@
 # Fuentes de datos para el mapa de reciclaje
 
-Investigación del 2026-12-31. **Ninguna fuente se abrió ni se descargó:** la red de la sesión bloquea esos hosts. Todo
-lo de abajo (URL, campos, fechas, licencias) viene de títulos y resúmenes de un buscador y está **sin verificar** hasta
-abrir la fuente. "No consta" = los resúmenes no lo dicen. Sin licencia confirmada, no se importa.
-No es asesoría legal. Hoy el mapa usa sólo OpenStreetMap (`docs/API-MAPA.md`).
+Investigación y verificación del 2026-12-31. **Verificado** = abierto en la fuente ese día (`curl`, sólo lectura).
+**No verificado** = sólo título o resumen de un buscador. Sin licencia abierta no se descarga ni se importa.
+No es asesoría legal. Hoy el mapa usa sólo OpenStreetMap (`docs/API-MAPA.md`). Nada se importó a la base.
 
-## Fuentes
+## Resultado
+- **Puntos de entrega ciudadana confirmados y con licencia abierta: ninguno.** La fuente que los tiene (MMA puntos
+  limpios) no publica licencia.
+- **Establecimientos con coordenadas y licencia CC BY (RETC, declaraciones 2024):** 673 personas jurídicas entre
+  instalaciones de recepción y almacenamiento (IRAR) y destinatarios finales; 538 sin contar los que sólo eliminan;
+  214 si además se exige rubro "Gestores de residuos". Son industria/acopio: **no consta que reciban al público** (hay
+  mineras y fábricas que declaran sus propios residuos).
 
-### Con puntos (lugares a mostrar)
+## Verificado en la fuente
+RETC = portal de datos abiertos del MMA. La licencia es la que muestra cada ficha (sin versión).
 
-| Fuente y URL | Publica | Campos | Cobertura / fecha | Formato | Licencia / reutilización | Cómo importar |
-|---|---|---|---|---|---|---|
-| [OpenStreetMap](https://www.openstreetmap.org) vía Overpass | Comunidad OSM | coordenadas, nombre, materiales, horario, operador (incompletos) | Chile; continua | API | ODbL, con atribución | Ya en producción |
-| [Mapa de puntos limpios / reciclaje](https://puntoslimpios.mma.gob.cl/) | MMA | tipo (limpio/verde), dirección, cómo llegar, administrador; materiales | Nacional; en 6 regiones sólo puntos limpios; "referencial"; fecha no consta | Web; descarga o API no constan | **No consta** | Pedir datos y permiso al MMA. No extraer la web sin permiso |
-| [Puntos limpios La Reina](https://datos.gob.cl/dataset/puntos-limpios-ubicacion/resource/943bbd94-3efc-4d37-8d19-2c0274663427) | Municipio, en datos.gob.cl | ubicación, materiales | 1 comuna; 2017 (antiguo) | XLSX; CSV/JSON del portal | CC BY (según resumen) | Script; marcar `sin_verificar` por antigüedad |
-| [Puntos verdes y limpios, Valparaíso norte](https://hub.arcgis.com/maps/56255c5638714b7faacd4da0e23a71f2_0/about) | Capa en ArcGIS Hub; atribuida a MMA/CEDEUS (autor de la capa sin confirmar) | ubicación; resto no consta | 4 comunas; 2020 | ArcGIS | "Acceso abierto"; licencia no consta | Consulta GeoJSON del servicio, tras confirmar licencia y autor |
-| [Listado de instalaciones de RE Simple](https://resimple.cl/wp-content/uploads/2026/01/IRAs-31DIC.25-Actualizado.pdf) | ReSimple (sistema de gestión, no gubernamental) | tipo, región, comuna, dirección, inicio, días, horarios | Sus puntos; al 31-12-2025 | PDF (sin coordenadas, según encabezado) | **No consta** | Pedir permiso y el dato vigente; geocodificar |
-| [Puntos Las Condes](https://www.lascondes.cl/georeferencia/puntos-limpios) | Municipio | no consta | 1 comuna | Web | No consta | Pedir permiso |
-| [DondeReciclo](https://dondereciclo.cl/app/residuos/) | Vínculo Verde SpA (privada) | puntos por residuo, región, comuna | Nacional | App/web; sin API conocida | Términos propios; no consta permiso | Sólo con acuerdo escrito |
+| Fuente | Licencia (texto de la ficha) | Fecha | Formato y campos | Coordenadas y registros |
+|---|---|---|---|---|
+| [IRAR, residuos no peligrosos](https://datosretc.mma.gob.cl/dataset/instalacion-de-recepcion-y-almacenamiento-de-residuos-no-peligrosos) | "Creative Commons Attribution" | 2020-2024; ficha 13-01-2026 | XLSX/CSV. Razón social, RUT, establecimiento, rubro, comuna, región, latitud, longitud, LER, tratamiento, toneladas | 2024: 14.830 filas, 202 establecimientos, todos con coordenadas; 194 personas jurídicas |
+| [Destinatarios finales, no peligrosos](https://datosretc.mma.gob.cl/dataset/destinatarios-de-residuos-industriales-no-peligrosos) | "Creative Commons Attribution" | 2014-2024; ficha 6-05-2026 | Igual que IRAR | 2024: 39.395 filas, 520 establecimientos, todos con coordenadas; 485 jurídicas |
+| [Destinatarios de residuos peligrosos](https://datosretc.mma.gob.cl/dataset/transferencias-fuera-de-sitio) | "Open Data Commons Open Database License (ODbL)" | 2006-2025; ficha 2-11-2026 | XLSX/CSV. Razón social, RUT, lat, long, comuna, tipo de residuo | 2025: 13.773 filas, 91 establecimientos con coordenadas; 88 jurídicas |
+| [Sistemas de gestión REP aprobados](https://datosretc.mma.gob.cl/dataset/sistemas-de-gestion-aprobados) | "Creative Commons Attribution" | recurso "06-11-2025" | XLSX. Nombre, producto, categoría, tipo, fecha de aprobación | 35 filas; sin coordenadas (no son puntos) |
+| [Gestores destinatarios, no peligrosos](https://datosretc.mma.gob.cl/dataset/gestores-destinatarios-de-residuos-no-peligrosos) | "No se ha provisto de una licencia" | 2025; ficha 7-10-2026 | XLSX | No descargado: columnas y registros sin ver |
+| [Mapa de puntos limpios](https://puntoslimpios.mma.gob.cl/) (MMA) | No publica (no hallé términos en la página) | No consta | Mapa web; su código consulta `/api/points/geo?lat&lon&distance`: tipo, lat, lng, materiales, dirección, administrador | Sí tiene coordenadas; total desconocido (no se consultó el dato). La página lo declara "referencial" |
+| [Santiago Recicla, mapa](https://santiagorecicla.mma.gob.cl/mapa/) | No hallé licencia | - | Incrusta el mapa anterior; la página "Donde reciclo" lista 54 empresas por nombre | No es fuente aparte |
+| [Catálogo de valorización RM](https://santiagorecicla.mma.gob.cl/wp-content/uploads/2022/09/Catalogo-Valorizacion_sept2022.pdf) | No hallé licencia | archivo del 13-01-2026, catálogo sep-2022 | PDF (281 kB) | No descargado |
+| [ReSimple, listado de instalaciones](https://resimple.cl/wp-content/uploads/2026/01/IRAs-31DIC.25-Actualizado.pdf) | El sitio dice "Todos los derechos reservados"; sus [términos](https://resimple.cl/terminos-y-condiciones/) (de la app) reservan sus contenidos | al 31-12-2025 | PDF | Existe; no descargado. Requiere permiso escrito |
+| [IDE MMA](https://ide.mma.gob.cl/condiciones-de-uso) | Condiciones: información "de carácter referencial"; no otorgan licencia de reutilización | - | [Visor Economía Circular](https://ide.mma.gob.cl/sinia/map/9): no identifiqué capas de puntos (cargan dinámicamente) | Sin verificar |
 
-### Gestores, empresas y sistemas REP
+IRAR 2024 por material (establecimientos jurídicos): envases (LER 15 01) 96, aparatos eléctricos (16 02, 20 01 35/36)
+24, neumáticos (16 01 03) 11, pilas/baterías (16 06, 20 01 33/34) 2. Destinatarios: 138, 32, 32 y 5. Declarar un
+residuo no implica pertenecer a un sistema de gestión REP.
 
-| Fuente y URL | Publica | Campos | Cobertura / fecha | Formato | Licencia / reutilización | Cómo importar |
-|---|---|---|---|---|---|---|
-| [Gestores destinatarios de residuos no peligrosos](https://datosretc.mma.gob.cl/dataset/gestores-destinatarios-de-residuos-no-peligrosos) | MMA (RETC) | residuos recibidos, cantidades, operaciones; coordenadas y dirección no constan | Nacional; datos 2025 | XLSX | **No consta** (un resumen dice "no provista") | Revisar columnas; filtrar a valorización y a personas jurídicas |
-| [Sistemas de gestión REP aprobados](https://datosretc.mma.gob.cl/dataset/sistemas-de-gestion-aprobados) | MMA (RETC) | sistemas aprobados (columnas no constan) | Nacional; 6-11-2025 | XLSX | CC BY (según resumen) | Tabla de referencia; no son puntos |
-| [Destinatarios de residuos peligrosos](https://datosretc.mma.gob.cl/dataset/transferencias-fuera-de-sitio) | MMA (RETC) | no consta | Nacional | No consta | ODbL (según resumen) | Fase posterior; no mostrar como punto ciudadano |
-| [Listados SEREMI de Salud RM](https://seremi13.redsalud.gob.cl/preguntas-frecuentes/listados/) | SEREMI RM | destinatarios autorizados (columnas no constan) | RM; fechado oct-2022 | PDF | No consta | Carga manual; verificar vigencia de cada autorización |
-| [Catálogo de empresas de valorización](https://santiagorecicla.mma.gob.cl/wp-content/uploads/2022/09/Catalogo-Valorizacion_sept2022.pdf) | SEREMI MA RM | empresas por material | RM; sep-2022 | PDF | No consta | Carga manual; confirmar que sigan operando |
-| [ANIR](https://anir.cl) | Gremio | socios (no hallé directorio completo) | Nacional; directorio 2025-2027 | Web | No consta | Sólo como pista; pedir listado |
-| Neuvol, [Valora+](https://valoramas.cl), [SIGA](https://siga-chile.cl/) (neumáticos), GIRO, ProREP | Sistemas de gestión | redes de puntos; no vi listados | No consta | No consta | No consta | Solicitar datos y permiso |
+Antes de importar RETC: filtrar personas naturales (usé RUT < 50.000.000; una E.I.R.L. puede llevar nombre de persona),
+decidir qué rubros mostrar, comprobar coordenadas y etiquetar como "industria/acopio, consultar antes de ir".
 
-No hallé: capa nacional descargable (ArcGIS/IDE), redes de puntos de aceites lubricantes ni baterías, ni la URL del mapa
-"ReChile" (según prensa, del MMA; puede ser el mismo mapa de arriba). Existe un directorio
-`arcgis.mma.gob.cl/server/rest/services/IDE` cuyas capas de residuos hay que revisar. El catastro MMA 2018 (7.186
-puntos verdes, 98 limpios, según prensa) es antiguo y no hallé descarga.
+## No accesible o no verificado
+- **datos.gob.cl:** responde con un desafío anti-bots (AWS WAF, HTTP 202) y no se intentó eludirlo; además su
+  `robots.txt` excluye `/api/`. La Reina (CC BY, 2017) y otros datasets quedan sin verificar; bajarlos a mano desde un navegador.
+- **arcgis.mma.gob.cl:** HTTP 403. No verificado.
+- Sin abrir (hosts no habilitados o fuera de esta ronda): [OpenStreetMap](https://www.openstreetmap.org) (ODbL, ya en
+  producción), [capa ArcGIS Valparaíso](https://hub.arcgis.com/maps/56255c5638714b7faacd4da0e23a71f2_0/about) (2020),
+  [SEREMI de Salud RM](https://seremi13.redsalud.gob.cl/preguntas-frecuentes/listados/),
+  [Las Condes](https://www.lascondes.cl/georeferencia/puntos-limpios), [DondeReciclo](https://dondereciclo.cl/app/residuos/)
+  (privado), [ANIR](https://anir.cl), [Valora+](https://valoramas.cl), [SIGA](https://siga-chile.cl/).
+- No hallé una capa nacional descargable de puntos limpios, ni redes de aceites lubricantes o baterías.
 
-Sobre licencias: la [guía de datos abiertos](https://wikiguias.digital.gob.cl/Est%C3%A1ndares/Datos-Abiertos) del Estado
-indicaría CC0 por defecto para el catálogo de datos abiertos. No asumirlo para webs, PDF ni otros portales.
+`datosretc.mma.gob.cl` pide `Crawl-Delay: 10` y excluye `/api/`: usar los enlaces de descarga de cada ficha.
 
 ## Orden de importación recomendado
-0. Habilitar los hosts, abrir cada fuente y registrar licencia, fecha y columnas. Es la compuerta del resto.
-1. En paralelo (lo hace el usuario): pedir al MMA la base del mapa y permiso de reutilización (correo o Ley de
-   Transparencia). Es la fuente con más valor. Pedir lo mismo a ReSimple, GIRO y sistemas de neumáticos.
-2. Datasets con licencia abierta confirmada: datos.gob.cl (buscar más comunas) y sistemas REP aprobados.
-3. Base MMA y redes REP, cuando haya permiso.
-4. RETC destinatarios (industrias), sólo con licencia y ubicación utilizables.
-5. Carga manual desde SEREMI y catálogos, verificando punto por punto.
+1. Pedir al MMA la base de puntos limpios y permiso de reutilización (correo o Ley de Transparencia). Es la fuente con
+   más valor ciudadano. Pedir lo mismo a ReSimple, GIRO y los sistemas de neumáticos.
+2. RETC IRAR y destinatarios (CC BY), como capa aparte "industria/acopio", tras los filtros de arriba.
+3. Sistemas de gestión aprobados, como directorio.
+4. Datasets municipales de datos.gob.cl, bajados a mano y con licencia confirmada.
+5. Base MMA y redes REP, cuando haya permiso. Carga manual desde SEREMI y catálogos, verificando punto por punto.
 
 ## Modelo de datos propuesto (migración posterior a `0004`)
 - `map_source`: `id`, `name`, `publisher`, `url`, `license`, `license_url`, `attribution`, `permission_ref` (correo o
@@ -71,13 +79,8 @@ No recolectar nombres, teléfonos, correos, domicilios ni fotos de recicladores 
 En RETC y SEREMI puede haber personas naturales como titulares: excluirlas. Un punto operado por recicladores de base se
 registra con la organización o el municipio. Revisar con `cumplimiento` la Ley 21.719 (vigencia desde el 1-12-2026).
 
-## Hosts a permitir para descargar
-Primera tanda (exactos, sin comodines):
-`datos.gob.cl`, `datosretc.mma.gob.cl`, `retc.mma.gob.cl`, `puntoslimpios.mma.gob.cl`, `arcgis.mma.gob.cl`,
-`ide.mma.gob.cl`, `santiagorecicla.mma.gob.cl`, `hub.arcgis.com`, `seremi13.redsalud.gob.cl`, `resimple.cl`,
-`wikiguias.digital.gob.cl`.
-
-Segunda tanda: `mma.gob.cl`, `economiacircular.mma.gob.cl`, `www.geoportal.cl`, `www.lascondes.cl`, `anir.cl`,
-`valoramas.cl`, `siga-chile.cl`, `dondereciclo.cl`, `overpass-api.de`.
-
-El servidor de datos de la capa de ArcGIS Hub puede ser otro host (`services*.arcgis.com`): se sabrá al abrirla.
+## Hosts
+Habilitados y usados: `datosretc.mma.gob.cl`, `retc.mma.gob.cl`, `puntoslimpios.mma.gob.cl`, `ide.mma.gob.cl`,
+`santiagorecicla.mma.gob.cl`, `resimple.cl`. Habilitados pero bloqueados por el propio sitio: `datos.gob.cl`,
+`arcgis.mma.gob.cl`. Pendientes si se quiere verificar lo demás: `hub.arcgis.com`, `seremi13.redsalud.gob.cl`,
+`www.lascondes.cl`, `anir.cl`, `valoramas.cl`, `siga-chile.cl`.
