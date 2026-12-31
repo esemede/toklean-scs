@@ -16,11 +16,13 @@ import { Indexer } from '../src/indexer/indexer.ts';
 import { keeperTick, viemTxSender, type TxSender } from '../src/keeper.ts';
 import { viemRawLogReader } from '../src/logs/chain.ts';
 import { LogIndex } from '../src/logs/log-index.ts';
+import { MapService } from '../src/map/service.ts';
 import { createJsonFetcher } from '../src/metadata/fetch.ts';
 import type { ObjectStore, StoredObject } from '../src/metadata/object-store.ts';
 import { PinataStore } from '../src/metadata/pinata.ts';
 import type { UriPolicy } from '../src/metadata/uri.ts';
 import { D1LogStore } from './d1-log-store.ts';
+import { D1MapStore } from './d1-map-store.ts';
 import { D1SnapshotStore } from './d1-snapshot.ts';
 import { D1VaultStore } from './d1-vault-store.ts';
 import { viemVaultChain } from '../src/vault/chain.ts';
@@ -109,6 +111,7 @@ function build(env: Env): App {
     uploadsPerHour: cfg.uploadsPerHour,
     logs: logIndex,
     community: communityService,
+    map: new MapService({ store: new D1MapStore(env.DB), url: cfg.overpassUrl, log: (m) => console.log(m) }),
     private: { chain: viemVaultChain(client, d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey, vaultKeyPrevious: cfg.vaultKeyPrevious },
     // Límite de subidas por isolate (no global): suficiente para frenar abusos simples.
     now: () => Math.floor(Date.now() / 1000),

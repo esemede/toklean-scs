@@ -22,6 +22,7 @@
     "src/indexer/store-types.ts",
     "src/indexer/abis.ts",
     "src/keeper.ts",
+    "src/map",
     "src/metadata/schema.ts",
     "src/metadata/fetch.ts",
     "src/metadata/uri.ts",

@@ -40,6 +40,8 @@ PRODUCT_NFT = "0x9FE7e15D250ae6f648B1A08949dFBf5562Ef69Ec"
 # Frontend autorizado (coma). Añade el dominio de producción y el de los previews de Pages.
 CORS_ORIGINS = "https://toklean.cl,https://www.toklean.cl,https://toklean-front.pages.dev"
 ALLOWED_HOSTS = ""
+# Mapa de reciclaje (GET /v1/map/points, docs/API-MAPA.md): datos de OpenStreetMap vía Overpass API.
+OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 IPFS_GATEWAY = "https://gateway.pinata.cloud/ipfs/"
 # Respaldo para DESCARGAR metadata (en orden, 4 s por gateway). Sin credenciales. IPFS_GATEWAY sigue siendo el de las URLs de imágenes.
 IPFS_GATEWAYS = "https://gateway.pinata.cloud/ipfs/,https://ipfs.io/ipfs/,https://dweb.link/ipfs/"

@@ -33,6 +33,8 @@ export interface Env {
   COMMUNITY_START_BLOCK?: string;
 
   CORS_ORIGINS?: string;
+  /** API de Overpass para el mapa de reciclaje (sin definir: overpass-api.de). */
+  OVERPASS_URL?: string;
   ALLOWED_HOSTS?: string;
   IPFS_GATEWAY?: string;
   /** Gateways de respaldo para descargar metadata (coma, en orden). Sin definir: sólo IPFS_GATEWAY. */
@@ -81,6 +83,7 @@ export interface WorkerConfig {
   fetchGateways: string[];
   allowedHosts: string[];
   corsOrigins: string[];
+  overpassUrl?: string;
   confirmations: number;
   uploadsPerHour: number;
   maxChunksPerRun: number;
@@ -118,6 +121,7 @@ export function readConfig(env: Env): WorkerConfig {
     fetchGateways: csv(env.IPFS_GATEWAYS),
     allowedHosts: csv(env.ALLOWED_HOSTS),
     corsOrigins: csv(env.CORS_ORIGINS),
+    overpassUrl: env.OVERPASS_URL || undefined,
     hiddenAccounts: csv(env.HIDDEN_ACCOUNTS),
     confirmations: int(env.CONFIRMATIONS, 2),
     uploadsPerHour: int(env.UPLOADS_PER_HOUR, 60),

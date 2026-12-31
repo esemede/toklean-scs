@@ -10,6 +10,8 @@ import { viemChainReader } from './indexer/chain.ts';
 import { Indexer } from './indexer/indexer.ts';
 import { FileSnapshotStore } from './indexer/snapshot.ts';
 import { keeperTick, viemTxSender } from './keeper.ts';
+import { MapService } from './map/service.ts';
+import { MemoryMapStore } from './map/types.ts';
 import { createJsonFetcher } from './metadata/fetch.ts';
 import { createStore } from './metadata/store.ts';
 import type { UriPolicy } from './metadata/uri.ts';
@@ -78,6 +80,7 @@ export async function start(config: Config, log: (m: string) => void = console.l
   const api = createApi({
     indexer, chain: reader, store, deployment, policy, corsOrigins: config.CORS_ORIGINS,
     uploadsPerHour: config.UPLOADS_PER_HOUR,
+    map: new MapService({ store: new MemoryMapStore(), url: config.OVERPASS_URL, log }),
     private: { chain: viemVaultChain(client, deployment), store: new MemoryVaultStore(), vaultKey: config.VAULT_KEY, vaultKeyPrevious: config.VAULT_KEY_PREVIOUS } });
   const server = createServer(toNodeListener(api));
   await new Promise<void>((resolve) => server.listen(config.PORT, config.HOST, resolve));

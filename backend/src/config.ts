@@ -26,6 +26,8 @@ export const configSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   /** Estado del indexador y archivos subidos (modo sin Pinata). */
   DATA_DIR: z.string().default('./.data'),
+  /** API de Overpass para el mapa de reciclaje. */
+  OVERPASS_URL: z.url().optional(),
   /** URL pública del backend: se usa para los enlaces de los archivos que guarda localmente. */
   PUBLIC_BASE_URL: z.string().optional(),
   /** 32 bytes en base64 que cifran la bóveda del QR (en este servidor las entregas quedan en memoria). */

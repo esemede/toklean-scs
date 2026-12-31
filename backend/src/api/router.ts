@@ -7,6 +7,7 @@ import type { Deployment } from '../deployment-schema.ts';
 import type { ChainReader } from '../indexer/chain.ts';
 import type { Indexer } from '../indexer/indexer.ts';
 import type { LogsSource } from '../logs/types.ts';
+import type { MapService } from '../map/service.ts';
 import { CATEGORIES, ENERGY_SOURCES } from '../metadata/schema.ts';
 import type { ObjectStore } from '../metadata/object-store.ts';
 import { resolveUri, type UriPolicy } from '../metadata/uri.ts';
@@ -36,6 +37,8 @@ export interface ApiDeps {
   community?: CommunityService;
   /** Bóveda del QR y revisiones. Sin ella, `/v1/vault` y `/v1/reviews` responden 404. */
   private?: PrivateOptions;
+  /** Mapa de reciclaje. Sin él, `/v1/map/points` responde 404. */
+  map?: MapService;
   now?: () => number;
 }
 
@@ -47,6 +50,9 @@ const communityQuery = z.object({
   attester: address.optional(),
   passportId: z.string().regex(/^\d{1,30}$/).optional(),
 });
+
+const coordinate = (max: number) => z.string().trim().min(1).transform(Number).pipe(z.number().min(-max).max(max));
+const mapQuery = z.object({ lat: coordinate(90), lon: coordinate(180) });
 
 const MAX_LOGS_LIMIT = 5000;
 const logsQuery = z.object({ address: address.optional(), limit: z.coerce.number().int().min(1).max(MAX_LOGS_LIMIT).default(2000) });
@@ -130,6 +136,13 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     if (extra && (path.startsWith('/v1/vault/') || path === '/v1/reviews' || path.startsWith('/v1/reviews/'))) {
       const res = await extra.handle(req, path, params);
       if (res) return res;
+    }
+
+    if (method === 'GET' && path === '/v1/map/points') {
+      if (!deps.map) throw new ApiError(404, 'not_found', 'Este backend no sirve el mapa');
+      const q = mapQuery.parse(params);
+      const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'));
+      return json(body, {}, body.stale ? 'public, max-age=60' : 'public, max-age=300');
     }
 
     if (method === 'GET' && path === '/v1/logs') {
