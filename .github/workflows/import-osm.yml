@@ -1,0 +1,51 @@
+name: import-osm
+
+# Reimporta los puntos de reciclaje de Chile (extracto de Geofabrik, ODbL) a la D1 de producción (docs/API-MAPA.md).
+# Semanal y manual. Usa los mismos secretos del entorno `production` que deploy-worker (CLOUDFLARE_API_TOKEN con
+# D1:Edit y CLOUDFLARE_ACCOUNT_ID); si el entorno exige revisores, cada ejecución programada espera aprobación.
+# No aplica migraciones ni despliega: la 0005 la aplica deploy-worker. GitHub sólo programa el cron desde `main`.
+# Mientras se importa, D1 puede no atender consultas durante unos segundos.
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-osm
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Install pyosmium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/osm-venv"
+          "$RUNNER_TEMP/osm-venv/bin/pip" install --quiet "osmium==4.4.0"
+      - name: Download extract and build SQL
+        run: OSM_PYTHON="$RUNNER_TEMP/osm-venv/bin/python" pnpm map:import --out "$RUNNER_TEMP/osm"
+      - name: Load into D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: pnpm exec wrangler d1 execute toklean-marketplace --remote --yes --file "$RUNNER_TEMP/osm/map-points.sql"

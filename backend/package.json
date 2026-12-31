@@ -22,7 +22,8 @@
     "worker:deploy": "wrangler deploy",
     "check:alignment": "tsx scripts/check-alignment.ts",
     "worker:release": "tsx scripts/deploy-worker.ts",
-    "worker:local": "./scripts/worker-local.sh"
+    "worker:local": "./scripts/worker-local.sh",
+    "map:import": "tsx scripts/import-osm.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

@@ -1,28 +1,44 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
-import { D1MapStore, MAX_CELLS } from '../worker/d1-map-store.ts';
+import { D1MapStore } from '../worker/d1-map-store.ts';
 import { createApi, type ApiDeps } from '../src/api/router.ts';
 import { cellOf } from '../src/map/cell.ts';
-import { cleanText, MAX_ITEMS, MAX_ITEMS_BYTES, normalize, toItem } from '../src/map/normalize.ts';
+import { cleanText, limitItems, MAX_ITEMS, MAX_ITEMS_BYTES, toItem } from '../src/map/normalize.ts';
 import { parseRegions } from '../src/map/region.ts';
-import { MapService, TTL_SECONDS, type MapServiceOptions } from '../src/map/service.ts';
-import { MemoryMapStore } from '../src/map/types.ts';
+import { CACHE_SECONDS, MapService, STALE_AFTER_SECONDS, type MapServiceOptions } from '../src/map/service.ts';
+import { buildSql, toImportItem } from '../scripts/import-osm-lib.ts';
 
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+const DATE = 1_800_000_000;
 const node = (id: number, tags: Record<string, string>, lat = -33.45, lon = -70.66) => ({ type: 'node', id, lat, lon, tags });
-const ok = (elements: unknown[] = [node(1, { amenity: 'recycling', recycling_type: 'centre' })]) => new Response(JSON.stringify({ elements }));
+const item = (id: number, tags: Record<string, string> = { amenity: 'recycling', recycling_type: 'centre' }, lat = -33.45, lon = -70.66) => toItem(node(id, tags, lat, lon))!;
+
+/** D1 sobre SQLite en memoria, con la migración real. */
+function database() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../worker/migrations/0005_map_points.sql', import.meta.url), 'utf8'));
+  const statement = (sql: string, args: any[] = []) => ({
+    bind: (...a: any[]) => statement(sql, a),
+    all: () => ({ results: db.prepare(sql).all(...args) }),
+  });
+  const d1 = { prepare: statement, batch: async (s: { all(): unknown }[]) => s.map((x) => x.all()) };
+  const load = (items = [item(1)], date = DATE) => db.exec(buildSql('osm', date, items).sql);
+  return { db, load, store: new D1MapStore(d1 as never) };
+}
 
 function setup(over: Partial<MapServiceOptions> = {}) {
-  const clock = { t: 1_800_000_000 };
-  const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => ok());
-  const store = new MemoryMapStore();
-  const map = new MapService({ store, fetchImpl, now: () => clock.t, ...over });
+  const clock = { t: DATE };
+  const { db, load, store } = database();
+  load();
+  const points = vi.spyOn(store, 'points');
+  const map = new MapService({ store, now: () => clock.t, ...over });
   const api = createApi({ map, corsOrigins: ['https://toklean.cl'], uploadsPerHour: 1, deployment: {}, indexer: { state: {} }, private: undefined } as unknown as ApiDeps);
   const get = async (query: string, headers: Record<string, string> = {}) => {
     const res = await api(new Request(`https://api.test/v1/map/points${query}`, { headers }));
     return { res, body: (await res.json()) as any };
   };
-  return { clock, fetchImpl, store, map, get };
+  return { clock, db, load, points, get };
 }
 
 describe('celda', () => {
@@ -82,120 +98,128 @@ describe('normalización', () => {
     expect(toItem({ type: 'node', id: 1, tags: {} })).toBeNull();
   });
 
-  it('al recortar conserva los no contenedores y los más cercanos', () => {
-    const far = node(9999, { amenity: 'recycling', recycling_type: 'centre' }, -33.8, -71);
-    const containers = Array.from({ length: MAX_ITEMS + 5 }, (_, i) => node(i + 1, { amenity: 'recycling', recycling_type: 'container' }, -33.5 - i * 0.0001, -70.7));
-    const r = normalize([...containers, far], { lat: -33.5, lon: -70.7 });
-    expect(r.truncated).toBe(true);
-    expect(r.items).toHaveLength(MAX_ITEMS);
-    expect(r.items[0]!.id).toBe('node/9999');
-    expect(r.items.some((i) => i.id === `node/${MAX_ITEMS + 5}`)).toBe(false);
-  });
 });
 
-describe('tope de bytes', () => {
+describe('tope de la respuesta', () => {
+  it('recorta a MAX_ITEMS y lo marca', () => {
+    const r = limitItems(Array.from({ length: MAX_ITEMS + 1 }, (_, i) => item(i + 1)));
+    expect(r.truncated).toBe(true);
+    expect(r.items).toHaveLength(MAX_ITEMS);
+    expect(limitItems([item(1)]).truncated).toBe(false);
+  });
+
   it('recorta items hasta 1 MB serializado', () => {
     const tags = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`recycling:${'m'.repeat(36)}_${i}`, 'yes']));
-    const r = normalize(Array.from({ length: MAX_ITEMS }, (_, i) => node(i + 1, { ...tags, name: 'ñ'.repeat(120) })), { lat: -33.5, lon: -70.7 });
+    const r = limitItems(Array.from({ length: MAX_ITEMS }, (_, i) => item(i + 1, { ...tags, name: 'ñ'.repeat(120) })));
     expect(r.truncated).toBe(true);
     expect(r.items.length).toBeGreaterThan(0);
     expect(new TextEncoder().encode(JSON.stringify(r.items)).length).toBeLessThanOrEqual(MAX_ITEMS_BYTES);
   });
 });
 
-describe('D1MapStore', () => {
-  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+describe('importación', () => {
+  it('no importa correos, celulares ni operadores que puedan ser personas', () => {
+    const base = { email: 'a@b.cl', 'contact:email': 'a@b.cl' };
+    const person = toImportItem(node(1, { ...base, name: 'escribir a juan@x.cl', operator: 'Juan Pérez Soto', phone: '+56 9 8765 4321' }))!;
+    expect(person).toMatchObject({ name: null, operator: null, phone: null });
+    expect(JSON.stringify(person)).not.toContain('@');
+    const org = toImportItem(node(2, { operator: 'Municipalidad de Ñuñoa', phone: '+56 2 2345 6789' }))!;
+    expect(org).toMatchObject({ operator: 'Municipalidad de Ñuñoa', phone: '+56 2 2345 6789' });
+    expect(toImportItem(node(3, { phone: '987654321' }))!.phone).toBeNull();
+  });
 
-  it(`conserva sólo las ${MAX_CELLS} celdas más recientes`, async () => {
-    const db = new DatabaseSync(':memory:');
-    db.exec(readFileSync(new URL('../worker/migrations/0004_map_cache.sql', import.meta.url), 'utf8'));
-    const statement = (sql: string, args: any[] = []) => ({
-      bind: (...a: any[]) => statement(sql, a),
-      first: async () => db.prepare(sql).get(...args) ?? null,
-      run: async () => db.prepare(sql).run(...args),
-    });
-    const store = new D1MapStore({ prepare: statement, batch: async (s: { run(): Promise<unknown> }[]) => Promise.all(s.map((x) => x.run())) } as never);
-    for (let i = 0; i < MAX_CELLS + 3; i++) await store.put(`c${i}`, { generatedAt: 1_800_000_000 + i, truncated: false, items: [] });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM map_cache').get()).toEqual({ n: MAX_CELLS });
-    expect(await store.get('c2')).toBeNull();
-    expect(await store.get('c3')).not.toBeNull();
+  const ids = (db: InstanceType<typeof DatabaseSync>) => db.prepare('SELECT id FROM map_points ORDER BY id').all().map((r) => r.id);
+
+  it('es idempotente, reemplaza la capa y respeta otras fuentes', () => {
+    const { db, load } = database();
+    db.exec(buildSql('otra', DATE, [item(9)]).sql);
+    load([item(1), item(2)]);
+    load([item(1), item(2)]);
+    expect(ids(db)).toEqual(['node/1', 'node/2', 'node/9']);
+    load([item(3, { name: "O'Higgins; --" })], DATE + 100);
+    expect(ids(db)).toEqual(['node/3', 'node/9']);
+    expect(db.prepare("SELECT data_date FROM map_sources WHERE source = 'osm'").get()).toEqual({ data_date: DATE + 100 });
+  });
+
+  it('parte las sentencias y no activa una importación incompleta', () => {
+    const { db, load } = database();
+    load([item(1)]);
+    const { sql } = buildSql('osm', DATE + 100, Array.from({ length: 600 }, (_, i) => item(i + 2)));
+    const statements = sql.split(/;\n/).filter((s) => s.trim());
+    expect(Math.max(...statements.map((s) => Buffer.byteLength(s)))).toBeLessThan(60_000);
+    expect(statements.length).toBeGreaterThan(3);
+    // Se pierde el primer INSERT: el lote anterior sigue activo.
+    for (const s of statements.slice(1)) db.exec(s);
+    expect(ids(db)).toEqual(['node/1']);
   });
 });
 
 describe('GET /v1/map/points', () => {
   const Q = '?lat=-33.4489&lon=-70.6693';
 
-  it('responde el contrato, cachea por celda y no envía coordenadas crudas', async () => {
-    const { get, fetchImpl } = setup();
+  it('responde el contrato desde la base y reutiliza la celda en memoria', async () => {
+    const { get, points, clock } = setup();
     const { res, body } = await get(Q, { origin: 'https://toklean.cl' });
     expect(res.status).toBe(200);
     expect(res.headers.get('access-control-allow-origin')).toBe('https://toklean.cl');
-    expect(body).toMatchObject({ cell: { lat: -33.5, lon: -70.7 }, generatedAt: new Date(1_800_000_000_000).toISOString(), stale: false, source: 'OpenStreetMap', attribution: '© OpenStreetMap contributors (ODbL)', truncated: false });
-    expect(body.items[0].id).toBe('node/1');
+    expect(body).toMatchObject({ cell: { lat: -33.5, lon: -70.7 }, generatedAt: new Date(DATE * 1000).toISOString(), stale: false, source: 'OpenStreetMap', attribution: '© OpenStreetMap contributors (ODbL)', truncated: false });
+    expect(body.items).toEqual([item(1)]);
     await get('?lat=-33.55&lon=-70.65');
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0]!;
-    expect(url).toBe('https://overpass-api.de/api/interpreter');
-    expect((init.headers as Record<string, string>)['user-agent']).toBe('toklean-map/1.0 (+https://toklean.cl)');
-    expect(init.redirect).toBe('manual');
-    const sent = new URLSearchParams(init.body as string).get('data')!;
-    expect(sent).toContain('[bbox:-33.8,-71,-33.2,-70.4]');
-    expect(sent).not.toMatch(/4489|6693/);
+    expect(points).toHaveBeenCalledTimes(1);
+    clock.t += CACHE_SECONDS;
+    await get(Q);
+    expect(points).toHaveBeenCalledTimes(2);
+  });
+
+  it('sólo devuelve la celda y su margen: primero los que no son contenedores y los más cercanos', async () => {
+    const { get, load } = setup();
+    load([
+      item(1, { amenity: 'recycling', recycling_type: 'container' }, -33.5, -70.7),
+      item(2, { amenity: 'recycling', recycling_type: 'centre' }, -33.79, -70.99),
+      item(3, { amenity: 'recycling', recycling_type: 'centre' }, -33.51, -70.7),
+      item(4, {}, -33.9, -70.7),
+      item(5, {}, -33.5, -70.3),
+    ]);
+    expect((await get(Q)).body.items.map((i: any) => i.id)).toEqual(['node/3', 'node/2', 'node/1']);
+  });
+
+  it('marca stale pasados 45 días', async () => {
+    const { get, clock } = setup();
+    clock.t += STALE_AFTER_SECONDS;
+    expect((await get(Q)).body.stale).toBe(false);
+    clock.t += CACHE_SECONDS + 1;
+    const { body, res } = await get(Q);
+    expect(body.stale).toBe(true);
+    expect(res.headers.get('cache-control')).toContain('max-age=60');
+  });
+
+  it('503 sin importación o sin la migración', async () => {
+    for (const sql of ['DELETE FROM map_sources', 'DROP TABLE map_points']) {
+      const { get, db } = setup();
+      db.exec(sql);
+      const { res, body } = await get(Q);
+      expect(res.status).toBe(503);
+      expect(body.error.code).toBe('map_unavailable');
+    }
+  });
+
+  it('sirve la última copia si la base falla', async () => {
+    const { get, db, clock } = setup();
+    await get(Q);
+    db.exec('DROP TABLE map_points');
+    clock.t += CACHE_SECONDS;
+    expect((await get(Q)).body.items).toHaveLength(1);
   });
 
   it.each(['', '?lat=1', '?lat=&lon=1', '?lat=91&lon=0', '?lat=0&lon=181', '?lat=abc&lon=0', '?lat=Infinity&lon=0'])('400 con %s', async (q) => {
-    const { get, fetchImpl } = setup();
+    const { get, points } = setup();
     const { res, body } = await get(q);
     expect(res.status).toBe(400);
     expect(body.error.code).toBe('invalid_query');
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(points).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['HTTP 429', async () => new Response('x', { status: 429 })],
-    ['red', async () => Promise.reject(new TypeError('red'))],
-    ['remark', async () => new Response(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' }))],
-    ['demasiado grande', async () => new Response('x'.repeat(100), { headers: { 'content-length': String(10 ** 8) } })],
-  ])('503 sin caché si Overpass falla (%s) y no reintenta enseguida', async (_n, impl) => {
-    const { get, fetchImpl, clock } = setup();
-    fetchImpl.mockImplementation(impl);
-    const { res, body } = await get(Q);
-    expect(res.status).toBe(503);
-    expect(body.error.code).toBe('map_unavailable');
-    await get(Q);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    clock.t += 61;
-    await get(Q);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-  });
-
-  it('sirve el dato vencido si Overpass falla y lo renueva cuando vuelve', async () => {
-    const { get, fetchImpl, clock } = setup();
-    await get(Q);
-    clock.t += TTL_SECONDS;
-    fetchImpl.mockImplementation(async () => new Response('x', { status: 504 }));
-    const old = await get(Q);
-    expect(old.res.status).toBe(200);
-    expect(old.body.stale).toBe(true);
-    expect(old.body.items).toHaveLength(1);
-    clock.t += 61;
-    fetchImpl.mockImplementation(async () => ok([]));
-    expect((await get(Q)).body).toMatchObject({ stale: false, items: [] });
-  });
-
-  it('una sola consulta concurrente por celda', async () => {
-    const { get, fetchImpl } = setup();
-    let release!: (r: Response) => void;
-    fetchImpl.mockImplementation(() => new Promise<Response>((r) => (release = r)));
-    const both = Promise.all([get(Q), get(Q)]);
-    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 10));
-    release(ok());
-    expect((await both).map((r) => r.res.status)).toEqual([200, 200]);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it('limita por IP sólo las celdas sin caché', async () => {
+  it('limita por IP sólo las celdas que no están en memoria', async () => {
     const { get } = setup({ perIpPerHour: 1 });
     const ip = { 'cf-connecting-ip': '203.0.113.5' };
     expect((await get(Q, ip)).res.status).toBe(200);
@@ -213,11 +237,11 @@ describe('GET /v1/map/points', () => {
 
   it.each(['-34.6,-58.38', '-12.05,-77.04', '40.4,-3.7', '-17.3,-70'])('422 fuera de la región (%s)', async (p) => {
     const [lat, lon] = p.split(',');
-    const { get, fetchImpl } = setup();
+    const { get, points } = setup();
     const { res, body } = await get(`?lat=${lat}&lon=${lon}`);
     expect(res.status).toBe(422);
     expect(body.error.code).toBe('outside_region');
-    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(points).not.toHaveBeenCalled();
   });
 
   it('MAP_REGIONS cambia las regiones y rechaza valores inválidos', async () => {
@@ -226,21 +250,5 @@ describe('GET /v1/map/points', () => {
     expect((await get(Q)).res.status).toBe(422);
     expect(parseRegions('')).toEqual(parseRegions(undefined));
     for (const bad of ['1,2,3', 'a,b,c,d', '1,,2,3', '10,0,0,1', '0,0,91,1']) expect(() => parseRegions(bad)).toThrow('MAP_REGIONS');
-  });
-
-  it('entrega la consulta a waitUntil para que termine aunque el cliente se vaya', async () => {
-    const { map, store } = setup();
-    const jobs: Promise<unknown>[] = [];
-    const api = createApi({ map, corsOrigins: [], uploadsPerHour: 1, deployment: {}, indexer: { state: {} } } as unknown as ApiDeps);
-    await api(new Request(`https://api.test/v1/map/points${Q}`), { waitUntil: (job) => jobs.push(job) });
-    expect(jobs).toHaveLength(1);
-    await jobs[0];
-    expect(await store.get(cellOf(-33.4489, -70.6693).key)).not.toBeNull();
-  });
-
-  it('sigue funcionando si la caché falla', async () => {
-    const broken = { get: () => Promise.reject(new Error('no such table')), put: () => Promise.reject(new Error('no such table')) };
-    const { get } = setup({ store: broken });
-    expect((await get(Q)).res.status).toBe(200);
   });
 });
