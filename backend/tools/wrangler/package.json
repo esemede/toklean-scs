@@ -1,0 +1,8 @@
+{
+  "name": "toklean-wrangler-only",
+  "private": true,
+  "description": "Sólo wrangler, para el job `load` de import-osm (runner limpio con las credenciales de D1).",
+  "devDependencies": {
+    "wrangler": "4.148.0"
+  }
+}

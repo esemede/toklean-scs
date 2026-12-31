@@ -1,4 +1,6 @@
 /** Mapa de reciclaje (contrato en docs/API-MAPA.md). Los datos son de OpenStreetMap (ODbL). */
+import type { Cell } from './cell.ts';
+
 export type MapCategory = 'punto_limpio' | 'contenedor' | 'acopio' | 'industria' | 'otro';
 
 export interface MapItem {
@@ -18,27 +20,14 @@ export interface MapItem {
   osmUrl: string;
 }
 
-export interface MapData {
-  /** Segundos unix de la consulta a Overpass. */
-  generatedAt: number;
-  truncated: boolean;
+export interface MapPoints {
+  /** Segundos unix de los datos del extracto importado. */
+  dataDate: number;
+  /** Primero los que no son contenedores y, dentro de cada grupo, los más cercanos al centro de la celda. */
   items: MapItem[];
 }
 
-/** Caché por celda. La clave es la celda (nunca las coordenadas del usuario). */
 export interface MapStore {
-  get(cell: string): Promise<MapData | null>;
-  put(cell: string, data: MapData): Promise<void>;
-}
-
-export class MemoryMapStore implements MapStore {
-  private readonly cells = new Map<string, MapData>();
-  async get(cell: string) {
-    return this.cells.get(cell) ?? null;
-  }
-  async put(cell: string, data: MapData) {
-    this.cells.set(cell, data);
-    // Tope para que un barrido de coordenadas no agote la memoria.
-    if (this.cells.size > 200) this.cells.delete(this.cells.keys().next().value!);
-  }
+  /** `null` si todavía no hay ninguna importación. */
+  points(cell: Cell, limit: number): Promise<MapPoints | null>;
 }

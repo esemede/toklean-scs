@@ -1,12 +1,12 @@
-/** Elementos de Overpass -> `MapItem`. Todo texto viene de terceros: se sanea y se acota. */
+/** Elementos de OSM -> `MapItem`. Todo texto viene de terceros: se sanea y se acota. */
 import type { MapCategory, MapItem } from './types.ts';
 
 export const MAX_ITEMS = 500;
-/** Tope del JSON de `items` en bytes UTF-8 (la fila de D1 admite 2 MB). */
+/** Tope del JSON de `items` en bytes UTF-8 (tamaño de la respuesta). */
 export const MAX_ITEMS_BYTES = 1_000_000;
 const MAX_MATERIALS = 40;
 
-export interface OverpassElement {
+export interface OsmElement {
   type?: unknown;
   id?: unknown;
   lat?: unknown;
@@ -67,7 +67,7 @@ function address(t: Record<string, unknown>): string | null {
 
 const coordinate = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max;
 
-export function toItem(e: OverpassElement): MapItem | null {
+export function toItem(e: OsmElement): MapItem | null {
   const { type, id, tags } = e;
   if ((type !== 'node' && type !== 'way' && type !== 'relation') || !Number.isSafeInteger(id) || (id as number) <= 0) return null;
   if (!tags || typeof tags !== 'object') return null;
@@ -95,20 +95,8 @@ export function toItem(e: OverpassElement): MapItem | null {
   };
 }
 
-/**
- * Normaliza y aplica el tope. Al recortar se conservan primero los que no son contenedores (son pocos y los más
- * informativos) y, dentro de cada grupo, los más cercanos al centro de la celda.
- */
-export function normalize(elements: OverpassElement[], center: { lat: number; lon: number }): { items: MapItem[]; truncated: boolean } {
-  const unique = new Map<string, MapItem>();
-  for (const e of elements) {
-    const item = e && typeof e === 'object' ? toItem(e) : null;
-    if (item) unique.set(item.id, item);
-  }
-  const k = Math.cos((center.lat * Math.PI) / 180);
-  const distance = (i: MapItem) => (i.lat - center.lat) ** 2 + ((i.lon - center.lon) * k) ** 2;
-  const rank = (i: MapItem) => (i.category === 'contenedor' ? 1 : 0);
-  const items = [...unique.values()].sort((a, b) => rank(a) - rank(b) || distance(a) - distance(b));
+/** Aplica los topes de la respuesta a una lista ya ordenada por relevancia. */
+export function limitItems(items: MapItem[]): { items: MapItem[]; truncated: boolean } {
   const encoder = new TextEncoder();
   let bytes = 2; // corchetes
   let count = 0;

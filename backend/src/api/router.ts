@@ -146,7 +146,7 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
     if (method === 'GET' && path === '/v1/map/points') {
       if (!deps.map) throw new ApiError(404, 'not_found', 'Este backend no sirve el mapa');
       const q = mapQuery.parse(params);
-      const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'), ctx && ((job) => ctx.waitUntil(job)));
+      const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'));
       return json(body, {}, body.stale ? 'public, max-age=60' : 'public, max-age=300');
     }
 

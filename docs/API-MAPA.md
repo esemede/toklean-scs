@@ -1,10 +1,11 @@
 # API: mapa de reciclaje
 
-`GET /v1/map/points?lat=<-90..90>&lon=<-180..180>`: puntos de reciclaje de OpenStreetMap cerca de una ubicación. Es
+`GET /v1/map/points?lat=<-90..90>&lon=<-180..180>`: puntos de reciclaje de OpenStreetMap cerca de una ubicación, leídos de la
+capa importada a D1 (ver "Importación"; no se consulta ningún servicio externo al responder). Es
 aditivo: un Worker anterior responde `404 not_found`. CORS igual que el resto de la API (`CORS_ORIGINS`).
 
 ## Celda y privacidad
-- El servidor reduce las coordenadas a una celda de 0,2° y sólo usa la celda: la consulta a Overpass, la caché (D1) y la
+- El servidor reduce las coordenadas a una celda de 0,2° y sólo usa la celda: la consulta a D1, la caché en memoria y la
   respuesta no contienen las coordenadas recibidas. El código no las registra.
 - Sólo se sirve Chile (ver "Región"); fuera responde 422 `outside_region`.
 - `cell` es el **centro** de la celda (p. ej. `-33.4489, -70.6693` da `{ "lat": -33.5, "lon": -70.7 }`).
@@ -15,7 +16,8 @@ aditivo: un Worker anterior responde `404 not_found`. CORS igual que el resto de
 ## Región
 Por defecto, Chile continental (lat -56 a -17.4, lon -76 a -66) e islas: Isla de Pascua, Salas y Gómez, Desventuradas,
 Juan Fernández y Diego Ramírez. Los cuadros son aproximados (el continental incluye franjas de países vecinos) y no
-incluyen la Antártica. `MAP_REGIONS` los reemplaza: `sur,oeste,norte,este` separados por `;`. Un valor inválido impide
+incluyen la Antártica. `MAP_REGIONS` (variable del Worker) los reemplaza, pero la capa
+importada sólo tiene Chile: `sur,oeste,norte,este` separados por `;`. Un valor inválido impide
 arrancar el backend (en el Worker, toda la API): pruébalo antes de desplegar.
 
 ## Respuesta 200
@@ -40,16 +42,17 @@ arrancar el backend (en el Worker, toda la API): pruébalo antes de desplegar.
 - `materials`: claves OSM `recycling:*` con valor `yes`, sin el prefijo.
 - Textos de terceros saneados (sin HTML ni caracteres invisibles, longitudes acotadas). `website` sólo `http`/`https`.
   Aun así, muéstralos como texto, nunca como HTML.
-- `stale: true`: dato con más de 7 días que no se pudo renovar.
+- `generatedAt`: fecha de los datos del extracto importado (no la hora de la consulta).
+- `stale: true`: esos datos tienen más de 45 días (la importación semanal está fallando).
 
 ## Errores
 | Estado | `error.code` | Cuándo |
 |---|---|---|
 | 400 | `invalid_query` | `lat`/`lon` ausentes o fuera de rango |
-| 404 | `not_found` | El backend no sirve el mapa |
+| 404 | `not_found` | El backend no sirve el mapa (p. ej. el servidor Node de desarrollo: el mapa necesita D1) |
 | 422 | `outside_region` | Coordenadas fuera de la región servida |
-| 429 | `rate_limited` | Demasiadas celdas sin caché (y no hay dato vencido que servir) |
-| 503 | `map_unavailable` | No hay caché y Overpass falla |
+| 429 | `rate_limited` | Demasiadas celdas sin copia en memoria |
+| 503 | `map_unavailable` | No hay ninguna importación, o D1 falla y no hay copia en memoria |
 
 ## Categorías (en este orden de prioridad)
 | Etiquetas OSM | `category` |
@@ -60,28 +63,72 @@ arrancar el backend (en el Worker, toda la API): pruébalo antes de desplegar.
 | `industrial=recycling`, `craft` o `man_made` que contenga `recycl` | `industria` |
 | resto (p. ej. `amenity=recycling` sin `recycling_type`) | `otro` |
 
-## Caché y protección de Overpass
-- D1 `map_cache` (migración `0004`), TTL 7 días; se conservan las 500 celdas consultadas más
-  recientemente y las filas sin renovar en 90 días se borran. El servidor Node usa memoria.
-- Una consulta a la vez por celda, 20 por IP y 200 en total por hora (sólo celdas sin caché vigente). Tras un fallo, la
-  celda espera 60 s. Estos límites son **por instancia** del Worker, no globales.
-- Consulta con `timeout` de 20 s (la petición se corta a los 25 s), respuesta máxima 4 MB, máximo 1000 elementos
-  (si se alcanza, `truncated: true` y la prioridad se aplica sólo a los recibidos),
-  `User-Agent: toklean-map/1.0 (+https://toklean.cl)`, sin seguir redirecciones. Una respuesta cortada (`remark`) no se cachea.
-- `OVERPASS_URL` (por defecto `https://overpass-api.de/api/interpreter`). Respeta la política de uso de la instancia.
+## Caché y límites
+- Los datos están en D1 (`map_points`, `map_sources`; migraciones `0005` y `0006`). Cada instancia del Worker guarda en memoria las
+  últimas 30 celdas durante 10 minutos.
+- Lecturas a D1 (celdas sin copia en memoria): 20 por IP y 200 en total por hora, **por instancia**.
+- `map_cache` (migración `0004`, caché de la antigua consulta a Overpass) queda sin uso; no se borra para poder volver
+  al Worker anterior.
 
-## Purgar una celda
-Para retirar un dato erróneo o que no debe mostrarse sin esperar el TTL. Modifica datos de producción: requiere
-aprobación del usuario.
+## Importación
+- Origen: [extracto de Chile de Geofabrik](https://download.geofabrik.de/south-america/chile.html), derivado de
+  OpenStreetMap (ODbL), actualizado a diario. Se comprueba con su `.md5`. Una descarga por ejecución; semanal como máximo.
+- `scripts/osm-filter.py` (pyosmium) selecciona `amenity=recycling|waste_transfer_station`, `shop=scrap_yard`,
+  `industrial=recycling|scrap_yard`, `craft`/`man_made` que contenga `recycl`. Vías y relaciones: centro de su caja.
+  `scripts/import-osm.ts` aplica el saneado de `src/map/normalize.ts` y genera `map-points.sql` y `summary.json`.
+- Sin datos personales: no se leen las etiquetas de correo; se descarta cualquier texto (también nombre, horario,
+  dirección, sitio web y materiales) que contenga un correo o un celular chileno, y los operadores que no se reconozcan
+  como organización. El nombre del lugar podría contener el nombre de una persona.
+- El SQL es idempotente: inserta un lote nuevo y lo activa sólo si llegó completo. Conserva el lote vigente y el
+  anterior; los demás se borran.
+- Topes: menos de 100 puntos (`--min-points`, entero >= 1) o más de 10.000 (fijo) no generan SQL. Si el número de
+  puntos varía más de ±40 % respecto al lote vigente, la carga falla con `NOT NULL constraint failed: map_sources.batch`
+  y se sigue sirviendo el vigente; para aceptarlo, revisar el porqué y relanzar a mano con `allow_big_change`
+  (`--allow-big-change` en local).
+- Cada punto escribe unas 6 filas (tabla e índices, alta y baja): vigilar la cuota diaria de D1 (100.000 filas
+  escritas en el plan gratuito).
+- Workflow `.github/workflows/import-osm.yml` (lunes y manual, sólo sobre `main`): el job `build` no tiene entorno ni
+  secretos y publica el artefacto `map-points` (`map-points.sql`, `summary.json`); el job `load`, en un runner limpio
+  con sólo wrangler (`backend/tools/wrangler`), aplica las migraciones pendientes y carga.
 
-1. Si el error está en OpenStreetMap, corrígelo allí primero: la purga vuelve a descargar lo que OSM tenga (Overpass
-   puede tardar unos minutos en reflejarlo).
-2. La clave es `floor(lat*5):floor(lon*5)` (p. ej. `-33.45, -70.66` da `-168:-354`). El punto también puede estar en
-   las celdas vecinas (cada una cubre 0,2° alrededor); para hallarlas todas, busca por su `id`.
-3. Desde `backend/`:
+### Secretos
+| Entorno de GitHub | Secretos | Permisos del token |
+|---|---|---|
+| `production-d1` (import-osm, job `load`) | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | sólo D1:Edit |
+| `production` (deploy-worker) | los mismos nombres, con otro token | ver la cabecera de `deploy-worker.yml` |
+
+`production-d1` hay que crearlo antes de la primera ejecución, limitado a la rama `main`. El job `build` no usa secretos.
+El permiso D1:Edit alcanza a toda la base (no sólo al mapa): revisar el artefacto si se exige aprobación.
+
+### Orden de la primera puesta en marcha
+1. Crear `production-d1` y sus secretos.
+2. Ejecutar `import-osm` (aplica las migraciones y carga). El Worker anterior sigue funcionando: las tablas son nuevas.
+3. Ejecutar `deploy-worker`. El mapa arranca ya con datos.
+- Otra fuente: añadir filas con otro `source` y su fila en `map_sources`; el Worker hoy sólo sirve `osm` y habrá que
+  ampliar la consulta y la atribución.
+
+A mano, desde `backend/` (lo remoto modifica producción: requiere aprobación). La API responde 503 hasta que haya una
+importación, así que el orden es migrar, cargar y después desplegar. El entorno Python usa
+`scripts/requirements-osm.txt` (Linux x86_64; en otro sistema, `pip install osmium==4.4.0`):
 ```bash
-pnpm exec wrangler d1 execute toklean-marketplace --remote --command "SELECT cell FROM map_cache WHERE data LIKE '%\"node/123\"%'"
-pnpm exec wrangler d1 execute toklean-marketplace --remote --command "DELETE FROM map_cache WHERE cell = '-168:-354'"
+python3 -m venv ~/.venvs/osm && ~/.venvs/osm/bin/pip install --require-hashes --only-binary :all: -r scripts/requirements-osm.txt
+OSM_PYTHON=~/.venvs/osm/bin/python pnpm map:import --out /tmp/osm
+pnpm exec wrangler d1 migrations apply toklean-marketplace --remote
+pnpm exec wrangler d1 execute toklean-marketplace --remote --file /tmp/osm/map-points.sql
+pnpm worker:release --keep-secrets
 ```
-La siguiente petición a la celda consulta Overpass de nuevo. Las respuestas ya entregadas pueden seguir en la caché del
-navegador hasta 5 minutos. En el servidor Node la caché está en memoria: se purga reiniciándolo.
+En local, cambiar `--remote` por `--local` (sin el despliegue).
+
+## Volver al lote anterior
+Con aprobación del usuario. Intercambia el lote vigente y el anterior (repetirlo deshace el cambio; la memoria del
+Worker dura 10 minutos). La próxima importación vuelve a reemplazarlo: desactivar antes el workflow si el origen sigue mal.
+```bash
+pnpm exec wrangler d1 execute toklean-marketplace --remote --command "UPDATE map_sources SET batch = previous_batch, data_date = previous_data_date, previous_batch = batch, previous_data_date = data_date WHERE source = 'osm' AND previous_batch IS NOT NULL"
+```
+
+## Retirar un punto
+Corregirlo en OpenStreetMap y relanzar `import-osm` (el extracto tarda hasta un día en reflejarlo). Si urge, con
+aprobación del usuario (la próxima importación lo repone si sigue en OSM; la memoria del Worker dura 10 minutos):
+```bash
+pnpm exec wrangler d1 execute toklean-marketplace --remote --command "DELETE FROM map_points WHERE source = 'osm' AND id = 'node/123'"
+```

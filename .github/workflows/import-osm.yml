@@ -1,0 +1,107 @@
+name: import-osm
+
+# Reimporta los puntos de reciclaje de Chile (extracto de Geofabrik, ODbL) a la D1 de producción (docs/API-MAPA.md).
+# Semanal y manual. Dos jobs, para que lo que procesa datos y paquetes de terceros no tenga ninguna credencial:
+#   build  sin entorno ni secretos: descarga, filtra y genera map-points.sql + summary.json (artefacto).
+#   load   runner limpio: instala sólo wrangler (backend/tools/wrangler, con su lockfile), aplica las migraciones
+#          pendientes y carga el SQL.
+# Secretos del entorno `production-d1` (Settings > Environments; limitarlo a la rama `main`):
+#   CLOUDFLARE_API_TOKEN   token DEDICADO con un único permiso: D1:Edit (no el de deploy-worker)
+#   CLOUDFLARE_ACCOUNT_ID
+# Si el entorno exige revisores, cada ejecución programada espera aprobación.
+# No despliega: en la primera vez, ejecutar import-osm y DESPUÉS deploy-worker (así el mapa no queda sin datos).
+# GitHub sólo programa el cron desde `main`. Mientras se importa, D1 puede no atender consultas unos segundos.
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      allow_big_change:
+        description: "Activar aunque el número de puntos varíe más de ±40 % (revisar antes el porqué)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: import-osm
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    # Versión fija: las ruedas con hash son para su CPython.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      # Sin caché de dependencias: este job no debe escribir en cachés que restauran otros workflows.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Install pyosmium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/osm-venv"
+          "$RUNNER_TEMP/osm-venv/bin/pip" install --quiet --require-hashes --only-binary :all: -r scripts/requirements-osm.txt
+      - name: Download extract and build SQL
+        env:
+          ALLOW_BIG_CHANGE: ${{ inputs.allow_big_change }}
+        run: |
+          flags=()
+          if [ "$ALLOW_BIG_CHANGE" = "true" ]; then flags+=(--allow-big-change); fi
+          OSM_PYTHON="$RUNNER_TEMP/osm-venv/bin/python" pnpm map:import --out "$RUNNER_TEMP/osm" "${flags[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map-points
+          path: |
+            ${{ runner.temp }}/osm/map-points.sql
+            ${{ runner.temp }}/osm/summary.json
+          if-no-files-found: error
+          retention-days: 30
+
+  load:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production-d1
+    defaults:
+      run:
+        working-directory: backend/tools/wrangler
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: map-points
+          path: ${{ runner.temp }}/osm
+      - name: Summary
+        run: cat "$RUNNER_TEMP/osm/summary.json"
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler d1 migrations apply toklean-marketplace --remote --config ../../wrangler.toml
+      # Falla con "NOT NULL constraint failed: map_sources.batch" si el lote llegó incompleto o varía más de ±40 %.
+      - name: Load into D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler d1 execute toklean-marketplace --remote --yes --config ../../wrangler.toml --file "$RUNNER_TEMP/osm/map-points.sql"
