@@ -4,9 +4,9 @@ import type { Cell } from './cell.ts';
 import type { OverpassElement } from './normalize.ts';
 
 export const DEFAULT_OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
-export const USER_AGENT = 'toklean-map/1.0';
+export const USER_AGENT = 'toklean-map/1.0 (+https://toklean.cl)';
 /** Elementos que se piden a Overpass (se devuelven como mucho `MAX_ITEMS`). */
-export const QUERY_LIMIT = 2000;
+export const QUERY_LIMIT = 1000;
 const QUERY_TIMEOUT_S = 20;
 const FETCH_TIMEOUT_MS = 25_000;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;

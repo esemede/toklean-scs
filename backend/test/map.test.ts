@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
+import { D1MapStore, MAX_CELLS } from '../worker/d1-map-store.ts';
 import { createApi, type ApiDeps } from '../src/api/router.ts';
 import { cellOf } from '../src/map/cell.ts';
-import { cleanText, MAX_ITEMS, normalize, toItem } from '../src/map/normalize.ts';
+import { cleanText, MAX_ITEMS, MAX_ITEMS_BYTES, normalize, toItem } from '../src/map/normalize.ts';
+import { parseRegions } from '../src/map/region.ts';
 import { MapService, TTL_SECONDS, type MapServiceOptions } from '../src/map/service.ts';
 import { MemoryMapStore } from '../src/map/types.ts';
 
@@ -89,6 +93,35 @@ describe('normalización', () => {
   });
 });
 
+describe('tope de bytes', () => {
+  it('recorta items hasta 1 MB serializado', () => {
+    const tags = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`recycling:${'m'.repeat(36)}_${i}`, 'yes']));
+    const r = normalize(Array.from({ length: MAX_ITEMS }, (_, i) => node(i + 1, { ...tags, name: 'ñ'.repeat(120) })), { lat: -33.5, lon: -70.7 });
+    expect(r.truncated).toBe(true);
+    expect(r.items.length).toBeGreaterThan(0);
+    expect(new TextEncoder().encode(JSON.stringify(r.items)).length).toBeLessThanOrEqual(MAX_ITEMS_BYTES);
+  });
+});
+
+describe('D1MapStore', () => {
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+
+  it(`conserva sólo las ${MAX_CELLS} celdas más recientes`, async () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec(readFileSync(new URL('../worker/migrations/0004_map_cache.sql', import.meta.url), 'utf8'));
+    const statement = (sql: string, args: any[] = []) => ({
+      bind: (...a: any[]) => statement(sql, a),
+      first: async () => db.prepare(sql).get(...args) ?? null,
+      run: async () => db.prepare(sql).run(...args),
+    });
+    const store = new D1MapStore({ prepare: statement, batch: async (s: { run(): Promise<unknown> }[]) => Promise.all(s.map((x) => x.run())) } as never);
+    for (let i = 0; i < MAX_CELLS + 3; i++) await store.put(`c${i}`, { generatedAt: 1_800_000_000 + i, truncated: false, items: [] });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM map_cache').get()).toEqual({ n: MAX_CELLS });
+    expect(await store.get('c2')).toBeNull();
+    expect(await store.get('c3')).not.toBeNull();
+  });
+});
+
 describe('GET /v1/map/points', () => {
   const Q = '?lat=-33.4489&lon=-70.6693';
 
@@ -103,7 +136,7 @@ describe('GET /v1/map/points', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe('https://overpass-api.de/api/interpreter');
-    expect((init.headers as Record<string, string>)['user-agent']).toBe('toklean-map/1.0');
+    expect((init.headers as Record<string, string>)['user-agent']).toBe('toklean-map/1.0 (+https://toklean.cl)');
     expect(init.redirect).toBe('manual');
     const sent = new URLSearchParams(init.body as string).get('data')!;
     expect(sent).toContain('[bbox:-33.8,-71,-33.2,-70.4]');
@@ -166,11 +199,43 @@ describe('GET /v1/map/points', () => {
     const { get } = setup({ perIpPerHour: 1 });
     const ip = { 'cf-connecting-ip': '203.0.113.5' };
     expect((await get(Q, ip)).res.status).toBe(200);
-    const limited = await get('?lat=10&lon=10', ip);
+    const limited = await get('?lat=-20&lon=-70', ip);
     expect(limited.res.status).toBe(429);
     expect(limited.body.error.code).toBe('rate_limited');
     expect((await get(Q, ip)).res.status).toBe(200);
-    expect((await get('?lat=10&lon=10', { 'cf-connecting-ip': '203.0.113.6' })).res.status).toBe(200);
+    expect((await get('?lat=-20&lon=-70', { 'cf-connecting-ip': '203.0.113.6' })).res.status).toBe(200);
+  });
+
+  it.each(['-33.45,-70.66', '-27.11,-109.35', '-33.64,-78.83', '-53.16,-70.91', '-18.47,-70.3'])('sirve Chile (%s)', async (p) => {
+    const [lat, lon] = p.split(',');
+    expect((await setup().get(`?lat=${lat}&lon=${lon}`)).res.status).toBe(200);
+  });
+
+  it.each(['-34.6,-58.38', '-12.05,-77.04', '40.4,-3.7', '-17.3,-70'])('422 fuera de la región (%s)', async (p) => {
+    const [lat, lon] = p.split(',');
+    const { get, fetchImpl } = setup();
+    const { res, body } = await get(`?lat=${lat}&lon=${lon}`);
+    expect(res.status).toBe(422);
+    expect(body.error.code).toBe('outside_region');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('MAP_REGIONS cambia las regiones y rechaza valores inválidos', async () => {
+    const { get } = setup({ regions: parseRegions('40,-4,41,-3; -35,-59,-34,-58') });
+    expect((await get('?lat=40.4&lon=-3.7')).res.status).toBe(200);
+    expect((await get(Q)).res.status).toBe(422);
+    expect(parseRegions('')).toEqual(parseRegions(undefined));
+    for (const bad of ['1,2,3', 'a,b,c,d', '1,,2,3', '10,0,0,1', '0,0,91,1']) expect(() => parseRegions(bad)).toThrow('MAP_REGIONS');
+  });
+
+  it('entrega la consulta a waitUntil para que termine aunque el cliente se vaya', async () => {
+    const { map, store } = setup();
+    const jobs: Promise<unknown>[] = [];
+    const api = createApi({ map, corsOrigins: [], uploadsPerHour: 1, deployment: {}, indexer: { state: {} } } as unknown as ApiDeps);
+    await api(new Request(`https://api.test/v1/map/points${Q}`), { waitUntil: (job) => jobs.push(job) });
+    expect(jobs).toHaveLength(1);
+    await jobs[0];
+    expect(await store.get(cellOf(-33.4489, -70.6693).key)).not.toBeNull();
   });
 
   it('sigue funcionando si la caché falla', async () => {

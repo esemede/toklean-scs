@@ -33,7 +33,7 @@ const REFRESH_MS = 15_000;
 
 interface App {
   indexer: Indexer;
-  api: (req: Request) => Promise<Response>;
+  api: ReturnType<typeof createApi>;
   chain: ChainReader;
   tx?: TxSender;
   logIndex?: LogIndex;
@@ -111,7 +111,7 @@ function build(env: Env): App {
     uploadsPerHour: cfg.uploadsPerHour,
     logs: logIndex,
     community: communityService,
-    map: new MapService({ store: new D1MapStore(env.DB), url: cfg.overpassUrl, log: (m) => console.log(m) }),
+    map: new MapService({ store: new D1MapStore(env.DB), url: cfg.overpassUrl, regions: cfg.mapRegions, log: (m) => console.log(m) }),
     private: { chain: viemVaultChain(client, d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey, vaultKeyPrevious: cfg.vaultKeyPrevious },
     // Límite de subidas por isolate (no global): suficiente para frenar abusos simples.
     now: () => Math.floor(Date.now() / 1000),
@@ -178,10 +178,10 @@ async function tick(env: Env): Promise<void> {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const a = await getApp(env);
     await fresh(a);
-    return a.api(req);
+    return a.api(req, ctx);
   },
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

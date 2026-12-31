@@ -2,6 +2,8 @@
 import type { MapCategory, MapItem } from './types.ts';
 
 export const MAX_ITEMS = 500;
+/** Tope del JSON de `items` en bytes UTF-8 (la fila de D1 admite 2 MB). */
+export const MAX_ITEMS_BYTES = 1_000_000;
 const MAX_MATERIALS = 40;
 
 export interface OverpassElement {
@@ -107,5 +109,13 @@ export function normalize(elements: OverpassElement[], center: { lat: number; lo
   const distance = (i: MapItem) => (i.lat - center.lat) ** 2 + ((i.lon - center.lon) * k) ** 2;
   const rank = (i: MapItem) => (i.category === 'contenedor' ? 1 : 0);
   const items = [...unique.values()].sort((a, b) => rank(a) - rank(b) || distance(a) - distance(b));
-  return { items: items.slice(0, MAX_ITEMS), truncated: items.length > MAX_ITEMS };
+  const encoder = new TextEncoder();
+  let bytes = 2; // corchetes
+  let count = 0;
+  for (const item of items.slice(0, MAX_ITEMS)) {
+    bytes += encoder.encode(JSON.stringify(item)).length + 1; // más la coma
+    if (bytes > MAX_ITEMS_BYTES) break;
+    count++;
+  }
+  return { items: items.slice(0, count), truncated: count < items.length };
 }

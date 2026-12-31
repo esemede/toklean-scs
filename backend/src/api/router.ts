@@ -57,8 +57,13 @@ const mapQuery = z.object({ lat: coordinate(90), lon: coordinate(180) });
 const MAX_LOGS_LIMIT = 5000;
 const logsQuery = z.object({ address: address.optional(), limit: z.coerce.number().int().min(1).max(MAX_LOGS_LIMIT).default(2000) });
 
+/** Contexto de ejecución de Workers (en Node no se pasa). */
+export interface RequestContext {
+  waitUntil(job: Promise<unknown>): void;
+}
+
 /** Handler Fetch-API (sirve en Node, Workers, Bun o Deno). */
-export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
+export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) => Promise<Response> {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const hidden = new Set((deps.hiddenAccounts ?? []).map((a) => a.toLowerCase()));
   const shown = (a: string) => !hidden.has(a.toLowerCase());
@@ -86,7 +91,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     ? privateRoutes({ ...deps.private, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: deps.deployment.ProductNFT, catalog: deps.deployment.ToKleanCatalog, hidden, now })
     : undefined;
 
-  async function route(req: Request, url: URL): Promise<Response> {
+  async function route(req: Request, url: URL, ctx?: RequestContext): Promise<Response> {
     const { state } = deps.indexer;
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const params = Object.fromEntries(url.searchParams);
@@ -141,7 +146,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     if (method === 'GET' && path === '/v1/map/points') {
       if (!deps.map) throw new ApiError(404, 'not_found', 'Este backend no sirve el mapa');
       const q = mapQuery.parse(params);
-      const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'));
+      const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'), ctx && ((job) => ctx.waitUntil(job)));
       return json(body, {}, body.stale ? 'public, max-age=60' : 'public, max-age=300');
     }
 
@@ -329,14 +334,14 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     throw new ApiError(404, 'not_found', 'Ruta inexistente');
   }
 
-  return async (req) => {
+  return async (req, ctx) => {
     const url = new URL(req.url);
     const cors = corsHeaders(req.headers.get('origin'), deps.corsOrigins);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     let res: Response;
     try {
-      res = await route(req, url);
+      res = await route(req, url, ctx);
     } catch (e) {
       if (e instanceof ApiError) res = errorResponse(e);
       else if (e instanceof z.ZodError) {

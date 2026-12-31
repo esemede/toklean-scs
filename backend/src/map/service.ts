@@ -7,6 +7,7 @@ import { ipKey, RateLimiter } from '../auth.ts';
 import { cellOf, type Cell } from './cell.ts';
 import { normalize } from './normalize.ts';
 import { queryOverpass, QUERY_LIMIT, type OverpassOptions } from './overpass.ts';
+import { CHILE, inRegions, type Region } from './region.ts';
 import type { MapData, MapStore } from './types.ts';
 
 export const TTL_SECONDS = 7 * 24 * 3600;
@@ -20,6 +21,8 @@ const INFLIGHT_MAX_MS = 30_000;
 
 export interface MapServiceOptions extends OverpassOptions {
   store: MapStore;
+  /** Fuera de estas regiones se responde 422 (por defecto Chile). */
+  regions?: Region[];
   now?: () => number;
   perIpPerHour?: number;
   globalPerHour?: number;
@@ -39,13 +42,15 @@ export class MapService {
     this.now = opts.now ?? (() => Math.floor(Date.now() / 1000));
   }
 
-  async points(lat: number, lon: number, ip: string | null) {
+  /** `waitUntil` (Workers) deja terminar y cachear la consulta aunque el cliente se desconecte. */
+  async points(lat: number, lon: number, ip: string | null, waitUntil?: (job: Promise<unknown>) => void) {
+    if (!inRegions(this.opts.regions ?? CHILE, lat, lon)) throw new ApiError(422, 'outside_region', 'El mapa no cubre esta zona');
     const cell = cellOf(lat, lon);
     // Sin D1 (o sin la migración) la función sigue: sólo se pierde la caché.
     const cached = await this.opts.store.get(cell.key).catch(() => null);
     if (cached && this.now() - cached.generatedAt < TTL_SECONDS) return this.body(cell, cached, false);
 
-    const fetched = await this.refresh(cell, ip);
+    const fetched = await this.refresh(cell, ip, waitUntil);
     if (fetched === 'limited') {
       if (cached) return this.body(cell, cached, true);
       throw new ApiError(429, 'rate_limited', 'Demasiadas solicitudes, intenta más tarde');
@@ -67,9 +72,12 @@ export class MapService {
     };
   }
 
-  private async refresh(cell: Cell, ip: string | null): Promise<MapData | null | 'limited'> {
+  private async refresh(cell: Cell, ip: string | null, waitUntil?: (job: Promise<unknown>) => void): Promise<MapData | null | 'limited'> {
     const running = this.inflight.get(cell.key);
-    if (running && Date.now() - running.started < INFLIGHT_MAX_MS) return this.withDeadline(running.job);
+    if (running && Date.now() - running.started < INFLIGHT_MAX_MS) {
+      waitUntil?.(running.job);
+      return this.withDeadline(running.job);
+    }
 
     const t = this.now();
     const failed = this.failedAt.get(cell.key);
@@ -80,6 +88,7 @@ export class MapService {
       if (this.inflight.get(cell.key)?.job === job) this.inflight.delete(cell.key);
     });
     this.inflight.set(cell.key, { started: Date.now(), job });
+    waitUntil?.(job);
     return job;
   }
 
