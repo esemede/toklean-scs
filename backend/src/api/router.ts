@@ -7,6 +7,7 @@ import type { Deployment } from '../deployment-schema.ts';
 import type { ChainReader } from '../indexer/chain.ts';
 import type { Indexer } from '../indexer/indexer.ts';
 import type { LogsSource } from '../logs/types.ts';
+import type { MapService } from '../map/service.ts';
 import { CATEGORIES, ENERGY_SOURCES } from '../metadata/schema.ts';
 import type { ObjectStore } from '../metadata/object-store.ts';
 import { resolveUri, type UriPolicy } from '../metadata/uri.ts';
@@ -36,6 +37,8 @@ export interface ApiDeps {
   community?: CommunityService;
   /** Bóveda del QR y revisiones. Sin ella, `/v1/vault` y `/v1/reviews` responden 404. */
   private?: PrivateOptions;
+  /** Mapa de reciclaje. Sin él, `/v1/map/points` responde 404. */
+  map?: MapService;
   now?: () => number;
 }
 
@@ -48,11 +51,19 @@ const communityQuery = z.object({
   passportId: z.string().regex(/^\d{1,30}$/).optional(),
 });
 
+const coordinate = (max: number) => z.string().trim().min(1).transform(Number).pipe(z.number().min(-max).max(max));
+const mapQuery = z.object({ lat: coordinate(90), lon: coordinate(180) });
+
 const MAX_LOGS_LIMIT = 5000;
 const logsQuery = z.object({ address: address.optional(), limit: z.coerce.number().int().min(1).max(MAX_LOGS_LIMIT).default(2000) });
 
+/** Contexto de ejecución de Workers (en Node no se pasa). */
+export interface RequestContext {
+  waitUntil(job: Promise<unknown>): void;
+}
+
 /** Handler Fetch-API (sirve en Node, Workers, Bun o Deno). */
-export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
+export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) => Promise<Response> {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
   const hidden = new Set((deps.hiddenAccounts ?? []).map((a) => a.toLowerCase()));
   const shown = (a: string) => !hidden.has(a.toLowerCase());
@@ -80,7 +91,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     ? privateRoutes({ ...deps.private, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: deps.deployment.ProductNFT, catalog: deps.deployment.ToKleanCatalog, hidden, now })
     : undefined;
 
-  async function route(req: Request, url: URL): Promise<Response> {
+  async function route(req: Request, url: URL, ctx?: RequestContext): Promise<Response> {
     const { state } = deps.indexer;
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const params = Object.fromEntries(url.searchParams);
@@ -130,6 +141,13 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     if (extra && (path.startsWith('/v1/vault/') || path === '/v1/reviews' || path.startsWith('/v1/reviews/'))) {
       const res = await extra.handle(req, path, params);
       if (res) return res;
+    }
+
+    if (method === 'GET' && path === '/v1/map/points') {
+      if (!deps.map) throw new ApiError(404, 'not_found', 'Este backend no sirve el mapa');
+      const q = mapQuery.parse(params);
+      const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'), ctx && ((job) => ctx.waitUntil(job)));
+      return json(body, {}, body.stale ? 'public, max-age=60' : 'public, max-age=300');
     }
 
     if (method === 'GET' && path === '/v1/logs') {
@@ -316,14 +334,14 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     throw new ApiError(404, 'not_found', 'Ruta inexistente');
   }
 
-  return async (req) => {
+  return async (req, ctx) => {
     const url = new URL(req.url);
     const cors = corsHeaders(req.headers.get('origin'), deps.corsOrigins);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     let res: Response;
     try {
-      res = await route(req, url);
+      res = await route(req, url, ctx);
     } catch (e) {
       if (e instanceof ApiError) res = errorResponse(e);
       else if (e instanceof z.ZodError) {

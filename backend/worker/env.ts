@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { z } from 'zod';
 import { parseDeployment, type Deployment } from '../src/deployment-schema.ts';
+import { parseRegions, type Region } from '../src/map/region.ts';
 
 /** Bindings y variables del Worker (ver wrangler.toml). Los secretos se definen con `wrangler secret put`. */
 export interface Env {
@@ -33,6 +34,10 @@ export interface Env {
   COMMUNITY_START_BLOCK?: string;
 
   CORS_ORIGINS?: string;
+  /** API de Overpass para el mapa de reciclaje (sin definir: overpass-api.de). */
+  OVERPASS_URL?: string;
+  /** Zonas que sirve el mapa: `sur,oeste,norte,este` separadas por `;` (sin definir: Chile). */
+  MAP_REGIONS?: string;
   ALLOWED_HOSTS?: string;
   IPFS_GATEWAY?: string;
   /** Gateways de respaldo para descargar metadata (coma, en orden). Sin definir: sólo IPFS_GATEWAY. */
@@ -81,6 +86,8 @@ export interface WorkerConfig {
   fetchGateways: string[];
   allowedHosts: string[];
   corsOrigins: string[];
+  overpassUrl?: string;
+  mapRegions: Region[];
   confirmations: number;
   uploadsPerHour: number;
   maxChunksPerRun: number;
@@ -118,6 +125,8 @@ export function readConfig(env: Env): WorkerConfig {
     fetchGateways: csv(env.IPFS_GATEWAYS),
     allowedHosts: csv(env.ALLOWED_HOSTS),
     corsOrigins: csv(env.CORS_ORIGINS),
+    overpassUrl: env.OVERPASS_URL || undefined,
+    mapRegions: parseRegions(env.MAP_REGIONS),
     hiddenAccounts: csv(env.HIDDEN_ACCOUNTS),
     confirmations: int(env.CONFIRMATIONS, 2),
     uploadsPerHour: int(env.UPLOADS_PER_HOUR, 60),
