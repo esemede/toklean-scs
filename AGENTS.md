@@ -188,6 +188,7 @@ reorgs o eventos perdidos.
 | `GET /v1/accounts/:address` | Comercio, pedidos y saldos retirables leídos de la cadena |
 | `GET /v1/stats` | Comercios, publicaciones, pedidos y volumen por token |
 | `GET /v1/logs?address=&limit=` | Logs crudos de los contratos indexados (más recientes primero, `limit` ≤ 5000, por defecto 2000). Devuelve `fromBlock`, `lastBlock`, `addresses`, `truncated` y `logs[{block,index,address,topics,data,tx}]`. 404 si el backend no indexa logs |
+| `GET /v1/map/stats` | Métricas del lote vigente del mapa: total, por categoría y materiales más frecuentes (contrato en `docs/API-MAPA.md`) |
 | `GET /v1/map/points?lat=&lon=` | Puntos de reciclaje de OpenStreetMap (importados a D1) en la celda de 0,2° (contrato en `docs/API-MAPA.md`) |
 | `POST /v1/media` | Imagen PNG/JPEG/WebP ≤ 2 MB; el tipo se valida por contenido (SVG rechazado) |
 | `POST/GET /v1/vault/:editionId`, `POST /v1/vault/orders/:orderId/reveal` | Bóveda del QR digital (llaves cifradas con `VAULT_KEY`; sólo la wallet compradora). Contrato en `docs/API-VAULT-REVIEWS.md` |

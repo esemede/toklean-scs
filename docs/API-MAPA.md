@@ -54,6 +54,27 @@ arrancar el backend (en el Worker, toda la API): pruébalo antes de desplegar.
 | 429 | `rate_limited` | Demasiadas celdas sin copia en memoria |
 | 503 | `map_unavailable` | No hay ninguna importación, o D1 falla y no hay copia en memoria |
 
+## Métricas: `GET /v1/map/stats`
+Agregados de todo el lote vigente (sólo `osm`), sin parámetros. Aditivo (un Worker anterior responde `404 not_found`).
+```json
+{
+  "total": 3,
+  "byCategory": { "punto_limpio": 1, "contenedor": 1, "acopio": 1, "industria": 0, "otro": 0 },
+  "materials": [{ "key": "paper", "count": 2 }],
+  "dataDate": "2026-12-31T12:00:00.000Z",
+  "source": "OpenStreetMap",
+  "attribution": "© OpenStreetMap contributors (ODbL)"
+}
+```
+- `materials`: como máximo 8, de mayor a menor (empates por clave). Claves OSM `recycling:*` sin el prefijo, igual que en
+  `/points`. `count` es el número de puntos que declaran el material.
+- `dataDate`: fecha de los datos del extracto importado. No hay `stale`.
+- La atribución ODbL **debe mostrarse** junto a las cifras.
+- `503 map_unavailable` sin importación, o si D1 falla y no hay copia en memoria.
+- `Cache-Control: public, max-age=3600`. Cada instancia agrega una vez por lote y cada 10 minutos lee sólo qué lote está
+  vigente: un punto borrado a mano (ver "Retirar un punto") sigue contado hasta el lote siguiente o hasta que la
+  instancia se recicle.
+
 ## Categorías (en este orden de prioridad)
 | Etiquetas OSM | `category` |
 |---|---|
