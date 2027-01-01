@@ -31,7 +31,7 @@ La aplicación SHALL calcular el hash de una idea solo a partir de título, cate
 - **THEN** el hash es distinto
 
 ### Requirement: Aviso de evidencia repetida
-El panel del verificador SHALL enlazar la evidencia de cada árbol pendiente y advertir si su documento o alguna de sus fotos coincide exactamente con la de otro árbol cargado. La consulta de un lote SHALL advertir si su evidencia de registro coincide con la de otro lote. El aviso MUST NOT decidir por el verificador.
+El panel del verificador SHALL enlazar la evidencia de cada árbol pendiente y advertir si su documento o alguna de sus fotos coincide exactamente con la de otro de los 100 árboles más recientes, según los hashes y CID declarados en los documentos. La consulta de un lote SHALL advertir si el hash o la URI de su evidencia de registro coincide con la de otro lote (la URI, entre los 100 más recientes). El aviso MUST NOT decidir por el verificador.
 
 #### Scenario: Foto repetida
 - **WHEN** dos árboles tienen documentos distintos que incluyen la misma foto

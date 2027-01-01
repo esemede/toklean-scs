@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Comprobación de contenido contra el hash on-chain
-Junto a cada evidencia cuyo hash está on-chain, la aplicación SHALL permitir descargar el contenido y comparar su keccak256 con el registrado. MUST distinguir tres resultados: coincide, no coincide y no se pudo comprobar.
+Junto a las evidencias con hash on-chain que muestra, la aplicación SHALL permitir descargar el contenido y comparar su keccak256 con el registrado. MUST distinguir tres resultados: coincide, no coincide y no se pudo comprobar. Solo descarga de IPFS o de un archivo de GitHub fijado a un commit, hasta 10 MB y 20 segundos.
 
 #### Scenario: Contenido íntegro
 - **WHEN** se comprueba una evidencia cuyos bytes producen el hash registrado

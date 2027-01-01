@@ -15,7 +15,7 @@
 - [x] 2.8 Pruebas en `src/__tests__/{marketplaceService,marketplaceUi,ipfsUpload,ipfsClient,i18n}.test.*`; `pnpm check`.
 
 ## 3. qa
-- [ ] 3.1 Verificar cada escenario de `specs/` en español y en inglés.
+- [x] 3.1 Verificar cada escenario de `specs/` en español y en inglés.
 
 ## 4. deploys
-- [ ] 4.1 Publicar Worker y Pages con aprobación del usuario.
+- [x] 4.1 Publicar Worker y Pages con aprobación del usuario: publicado el 2027-01-01 (Worker `cf1f0eca-2bcf-4b63-9fcb-f44ab2c49587`, web `01e74ba`).

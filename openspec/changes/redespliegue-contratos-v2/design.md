@@ -41,7 +41,7 @@ Bloque 12456236, 2027-01-01:
 8. **Mismo control al despachar y al aceptar un lote.** Los requisitos del receptor, incluida la autorización para material peligroso, se comprueban en ambos pasos con los roles vigentes.
 
 ## Decisión pendiente del usuario
-- **Entrega directa de una unidad ya registrada.** Hoy, si el fabricante registró la unidad, la publicación sólo puede entregar en `LivingProduct`, aunque la tienda prefiera entregar al comprador. Opciones: mantenerlo, o permitir que la tienda elija la entrega directa. La segunda da autonomía al revendedor, pero ese comprador no obtiene el producto vivo ni las participaciones 90/10. No se cambia hasta que el usuario decida.
+- **N2. Entrega directa de una unidad ya registrada.** Hoy, si el fabricante registró la unidad, la publicación sólo puede entregar en `LivingProduct`, aunque la tienda prefiera entregar al comprador. Opciones: mantenerlo, o permitir que la tienda elija la entrega directa. La segunda da autonomía al revendedor, pero ese comprador no obtiene el producto vivo ni las participaciones 90/10. No se cambia hasta que el usuario decida.
 
 ## Dependencias del despliegue futuro
 - **Catálogo:** obliga a desplegar también `ToKleanMarketplace`, `ProductImpact` y `ProductNFT`, que lo fijan como inmutable. Se conservan registro de comercios, token y `LivingProduct`. El admin concede `MARKETPLACE_ROLE` y `MINTER_ROLE` al marketplace nuevo. Publicaciones y pedidos no migran: se cierran antes.
@@ -58,7 +58,7 @@ La unicidad es por contrato: la V2 no conoce las evidencias registradas en la V1
 4. **Detección en la V2.** El índice compara cada evidencia nueva con las exportadas y avisa en la web. El verificador no aprueba un árbol ni finaliza una jornada con una evidencia de la V1; en lotes, el centro no lo acepta y un verificador lo rechaza. El control es operativo: el contrato no lo impone.
 5. **Verificación.** Dejar constancia de las transacciones de retiro y de que ninguna evidencia aparece acreditada en ambas versiones.
 
-Retirar roles corta el avance de los lotes en curso; por eso el inventario va primero.
+Efecto en los lotes en curso (comprobado en `src/RecyclingBatchNFT.sol`): retirar `COLLECTOR_ROLE` y `VERIFIER_ROLE` **no** impide despachar, aceptar, clasificar, procesar ni consumir lotes ya registrados, porque esos pasos dependen de la custodia y de los roles de acopio, reciclador, fabricante y producto. Solo impide registrar lotes nuevos y que un verificador que no es el custodio los rechace; el custodio puede seguir rechazando el suyo. Un lote que siga abierto aún puede acreditar material en la V1; por eso el inventario y el cierre van primero. Detener también su avance exigiría retirar esos otros roles o pausar el contrato, y lo decide el usuario.
 
 ## Risks / Trade-offs
 - **La unicidad por hash es débil sola:** los documentos actuales incluyen la fecha y su hash siempre cambia. La web deberá generarlos sin fecha, y aun así la misma foto con otros datos pasa. Sigue haciendo falta el verificador.

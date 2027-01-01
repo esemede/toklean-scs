@@ -17,14 +17,14 @@
 - [x] 3.3 Pruebas en `src/__tests__/{ipfsClient,impactService,impactTabs,useImpactNft,useGovernance,economyUi,community}.test.*`; `pnpm check`.
 
 ## 4. experto-circular
-- [ ] 4.1 Corregir el estado de despliegue en `docs/COMUNIDAD.md` y `docs/WALLETS.md` (con `wallets`).
-- [ ] 4.2 Registrar en `docs/WALLETS.md` la tabla de roles pendientes de `design.md`.
+- [x] 4.1 Corregir el estado de despliegue en `docs/COMUNIDAD.md` y `docs/WALLETS.md` (con `wallets`).
+- [x] 4.2 Registrar en `docs/WALLETS.md` la tabla de roles pendientes de `design.md`.
 
 ## 5. cumplimiento
 - [ ] 5.1 Revisar los textos de material reciclado y CO2e estimado.
 
 ## 6. qa
-- [ ] 6.1 Verificar cada escenario de `specs/`. Los que necesitan `VERIFIER_ROLE` se prueban con datos simulados y se informan como no probados en real hasta que el usuario conceda los roles.
+- [x] 6.1 Verificar cada escenario de `specs/`. Los que necesitan `VERIFIER_ROLE` se prueban con datos simulados y se informan como no probados en real hasta que el usuario conceda los roles.
 
 ## 7. deploys
-- [ ] 7.1 Publicar Pages con aprobación del usuario.
+- [x] 7.1 Publicar Pages con aprobación del usuario: publicado el 2027-01-01 (`01e74ba`).

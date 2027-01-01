@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Edición sin pérdida de datos
-Al guardar una edición desde la aplicación, la metadata nueva SHALL conservar sin cambios todos los campos que la tienda no modificó, incluidas imágenes adicionales, condición, CO2e estimado y certificaciones. Si no se pueden conservar, MUST NOT enviarse la transacción.
+Al guardar una edición desde la aplicación, la metadata nueva SHALL conservar sin cambios los campos entregados por la API que la tienda no modificó, incluidas imágenes adicionales, condición, CO2e estimado y certificaciones. Si una imagen entregada no se puede conservar, MUST NOT enviarse la transacción. Limitación conocida: las imágenes adicionales que la API omite por su origen no llegan a la aplicación y se pierden sin aviso al cambiar los textos o la producción.
 
 #### Scenario: Cambio de descripción
 - **WHEN** la tienda cambia solo la descripción de una publicación con tres imágenes, condición y certificaciones
@@ -12,6 +12,10 @@ Al guardar una edición desde la aplicación, la metadata nueva SHALL conservar 
 #### Scenario: Imagen no recuperable
 - **WHEN** una de las imágenes no se puede convertir en una URI permitida
 - **THEN** la edición se detiene con un mensaje y la publicación no cambia
+
+#### Scenario: Cambio de precio o stock
+- **WHEN** la tienda cambia solo el precio o el stock
+- **THEN** se reutiliza la URI vigente y no se sube metadata nueva
 
 ### Requirement: Stock vigente al editar
 Antes de pedir la firma de una edición, la aplicación SHALL releer el stock on-chain. Si la tienda no lo cambió, MUST enviar el vigente; si lo cambió y el vigente difiere del mostrado, MUST detenerse y mostrar el valor nuevo.

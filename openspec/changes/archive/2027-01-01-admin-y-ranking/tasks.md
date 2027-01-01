@@ -13,10 +13,10 @@
 - [x] 2.5 Pruebas en `src/__tests__/{adminService,adminHardening,adminUi,community}.test.*`; `pnpm check`.
 
 ## 3. ciberseguridad
-- [ ] 3.1 Revisar las acciones nuevas del panel, sobre todo `withdrawFund`.
+- [x] 3.1 Revisar las acciones nuevas del panel, sobre todo `withdrawFund`.
 
 ## 4. qa
-- [ ] 4.1 Verificar cada escenario de `specs/`; las firmas del admin quedan como no probadas salvo que las haga el usuario.
+- [x] 4.1 Verificar cada escenario de `specs/`; las firmas del admin quedan como no probadas salvo que las haga el usuario.
 
 ## 5. deploys
-- [ ] 5.1 Publicar Worker y Pages con aprobación del usuario.
+- [x] 5.1 Publicar Worker y Pages con aprobación del usuario: publicado el 2027-01-01 (Worker `cf1f0eca-2bcf-4b63-9fcb-f44ab2c49587`, web `01e74ba`).

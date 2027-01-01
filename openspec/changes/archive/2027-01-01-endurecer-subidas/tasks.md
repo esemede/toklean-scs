@@ -12,10 +12,11 @@ Los detalles de 1.x y 2.x están en el hallazgo reservado. No describirlo en có
 - [x] 2.2 Pruebas en `src/__tests__/ipfsUpload.test.ts`, incluido un registro normal con varias fotos; `pnpm check`.
 
 ## 3. ciberseguridad
-- [ ] 3.1 Revisar 1.x y 2.x contra el hallazgo reservado e informar por canal reservado si queda un bloqueador.
+- [x] 3.1 Revisar 1.x y 2.x contra el hallazgo reservado e informar por canal reservado si queda un bloqueador.
 
 ## 4. qa
-- [ ] 4.1 Verificar cada escenario de `specs/` con pruebas automáticas, sin pruebas de carga contra producción.
+- [x] 4.1 Verificar cada escenario de `specs/` con pruebas automáticas, sin pruebas de carga contra producción.
 
 ## 5. deploys
-- [ ] 5.1 Publicar Worker y Pages con aprobación del usuario y comprobar una subida normal en cada ruta.
+- [x] 5.1 Publicar Worker y Pages con aprobación del usuario: publicado el 2027-01-01 (Worker `cf1f0eca-2bcf-4b63-9fcb-f44ab2c49587`, web `01e74ba`).
+- [ ] 5.2 Comprobar una subida normal en cada ruta de producción con wallet real.

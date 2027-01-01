@@ -16,7 +16,7 @@ El panel SHALL ofrecer factores de energía, comercios, roles, pausas (9 contrat
 ## ADDED Requirements
 
 ### Requirement: Administración de los NFT de producto
-El panel SHALL ofrecer, solo a quien tenga el rol exigido, gestionar los roles de `ProductNFT` y `ProductImpact`, cambiar la parte de recompensa (0-5.000 bps) y el factor de CO2e estimado (0-10.000 g/kg), y retirar saldo del fondo de recompensas. El retiro MUST exigir `CONFIRMAR`.
+El panel SHALL ofrecer, solo a quien tenga el rol exigido, gestionar los roles de `ProductNFT` y `ProductImpact`, cambiar la parte de recompensa (0-5.000 bps) y el factor de CO2e estimado (0-10.000 g/kg), y retirar saldo del fondo de recompensas. El retiro y el cambio de recompensa MUST exigir `CONFIRMAR`.
 
 #### Scenario: Conceder un rol
 - **WHEN** el admin de `ProductImpact` abre la sección de roles

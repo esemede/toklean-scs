@@ -1,7 +1,7 @@
 # GUIA-PROYECTO.md — Mapa maestro de ToKlean
 
 > **Qué es:** el archivo para orientarse en todo lo desarrollado: repos, rutas, producción, contratos, wallets, dónde vive cada secreto, agentes, comandos y pendientes.
-> **Estado documentado:** 2026-12-16. Si este archivo contradice a `CONTEXT.md` (2026-11-07) o a `AGENTS.md`, **manda este** en lo referido a despliegue, cuentas y estado actual; los otros dos siguen siendo la referencia de arquitectura e historia.
+> **Estado documentado:** 2027-01-01. Si este archivo contradice a `CONTEXT.md` (2026-11-07) o a `AGENTS.md`, **manda este** en lo referido a despliegue, cuentas y estado actual; los otros dos siguen siendo la referencia de arquitectura e historia.
 > **Regla de seguridad:** aquí van **direcciones públicas, IDs, rutas y *dónde* está cada secreto**. **Nunca** valores de claves privadas, frases de recuperación, JWT ni tokens: ni aquí, ni en el chat, ni en commits, ni en logs. Si necesitas un valor secreto, se lee del lugar indicado en §7.
 
 ---
@@ -42,7 +42,7 @@ Directorio temporal de la sesión (efímero): `/tmp/claude-0/s/350965126798/scra
 | Servicio | Dato |
 |---|---|
 | Sitio | https://toklean.cl y https://www.toklean.cl (Cloudflare Pages, proyecto `toklean-front`, también `toklean-front.pages.dev`) |
-| Worker / API | `toklean-marketplace` → https://toklean-marketplace.esemedev.workers.dev (cron cada minuto; última versión desplegada `c50e4e0f`) |
+| Worker / API | `toklean-marketplace` → https://toklean-marketplace.esemedev.workers.dev (cron cada minuto; última versión desplegada `cf1f0eca-2bcf-4b63-9fcb-f44ab2c49587`, 2027-01-01) |
 | Cuenta Cloudflare | ID `aa2525a8aadbdfdcf033b5ecc5ca3141`; subdominio workers.dev `esemedev`. Otros Workers de la cuenta **no son de este proyecto: no tocar** |
 | Base D1 | `toklean-marketplace`, id `2717d782-838e-4bfd-882e-603dbb6e18dc` (tablas `meta`, `merchants`, `listings`, `orders`, `logs`; estado en JSON) |
 | RPC | `https://ethereum-sepolia-rpc.publicnode.com` (gratis; **poda logs de más de ~10.000 bloques**) |
@@ -97,7 +97,7 @@ Bloques de inicio: economía/marketplace/producto v2 = 12275972; comunidad = 123
 Detalle de matriz y rotación de atestadores: `docs/WALLETS.md`. **Los roles se vuelven a leer en la cadena antes de cada despliegue.**
 Saldos aproximados de cuentas de agentes: ~0,004 ETH cada una (alcanza para repetir el flujo de humo ~5 veces).
 
-## 6. Estado de lo construido (2026-12-29)
+## 6. Estado de lo construido (2027-01-01)
 
 | Área | Estado |
 |---|---|
@@ -105,6 +105,8 @@ Saldos aproximados de cuentas de agentes: ~0,004 ETH cada una (alcanza para repe
 | Marketplace, comunidad, `/admin`, rediseño UX | En producción |
 | NFT como producto, QR digital, producción declarada, certificaciones | En producción; **falta probar con wallet real** |
 | Mapa del reciclaje (`/mapa`) | En producción (2026-12-31): 1.028 puntos de Chile desde el extracto de OpenStreetMap (Geofabrik) en D1; mapa base OpenFreeMap; importación semanal `import-osm.yml` (entorno `production-d1`) |
+| Correcciones del backlog (B1-B13) | En producción desde el 2027-01-01 (web `01e74ba`, `toklean-scs` `bc1d8dc`); cambios archivados en `openspec/changes/archive/`. **Falta probar con wallet real** |
+| Contratos V2 (`src/v2/`) | Escritos y con pruebas; **sin desplegar** (`openspec/changes/redespliegue-contratos-v2`). Hasta entonces B1, B3, B6 y el stock de B12 solo están mitigados en la web |
 | Correo del dominio | Reenvío activo (`hola@`, `hi@`, `contacto@`) y envío por Resend configurado en DNS |
 | Factores de energía | Propuesta en `docs/FACTORES-ENERGIA.md`; sin firmar (`setFactor`) |
 
@@ -151,11 +153,16 @@ Hosts permitidos agregados: `ethereum-sepolia-rpc.publicnode.com`, `api.cloudfla
 
 0. Mapa: revisar por qué `deploy-worker` no desplegó; enviar `docs/SOLICITUD-MMA.md`; fijar las actions por SHA; validar el SQL en el job de carga; evaluar la capa RETC (`docs/FUENTES-MAPA.md`); validar `docs/REP-MATERIALES.md`.
 1. Copia de `VAULT_KEY` en un gestor de contraseñas y respaldo de D1 (la bóveda y las revisiones no salen de la cadena).
-2. Prueba con wallet real: producción declarada, revisión, NFT, QR digital, reclamo. Medir CPU del Worker al cargar 10 llaves.
+2. Prueba con wallet real: producción declarada, revisión, NFT, QR digital, reclamo, activación y compra con pasaporte, edición de publicación y una subida por cada ruta. Medir CPU del Worker al cargar 10 llaves.
 3. Factores de energía y de CO2e: verificar fuentes; el admin firma `setFactor` desde `/admin/factores`.
 4. Secretos de GitHub para `deploy-worker.yml` (§11b); **revocar el token amplio de Cloudflare**.
 5. CSP en modo Report-Only; `pnpm audit` del frontend.
-6. **Antes de mainnet:** auditoría externa, Safe + Timelock, H7/H8 de comunidad, umbral de 2000 g/kg con fuente, rotar la cuenta del comité.
+6. Roles (B14): el admin firma cuatro concesiones desde `/admin/roles`; tabla en `docs/WALLETS.md`.
+7. Cloudflare: crear una regla de límite de peticiones para las rutas de subida (los límites actuales son por instancia).
+8. Decisión N2: permitir o no la entrega directa al comprador de una unidad ya registrada (`design.md` de `redespliegue-contratos-v2`).
+9. Contratos V2: aprobar el despliegue y el cierre de la V1, o dejarlos en espera.
+10. Edición de publicaciones: las imágenes adicionales que la API filtra por su origen se pierden sin aviso; corregir en backend y frontend.
+11. **Antes de mainnet:** auditoría externa, Safe + Timelock, H7/H8 de comunidad, umbral de 2000 g/kg con fuente, rotar la cuenta del comité.
 
 ## 11b. CI/CD y secretos de GitHub (backend)
 

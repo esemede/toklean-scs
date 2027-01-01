@@ -10,8 +10,8 @@
 - [x] 1.7 Pruebas en `src/__tests__/marketplaceUi.test.tsx`; `pnpm check`.
 
 ## 2. qa
-- [ ] 2.1 Volver a medir en Sepolia, antes de publicar, que ningún pasaporte en custodia de `LivingProduct` carezca de unidad activada.
-- [ ] 2.2 Verificar cada escenario de `specs/` y registrar lo que no se pudo probar con wallet real.
+- [x] 2.1 Volver a medir en Sepolia, antes de publicar, que ningún pasaporte en custodia de `LivingProduct` carezca de unidad activada.
+- [x] 2.2 Verificar cada escenario de `specs/` y registrar lo que no se pudo probar con wallet real.
 
 ## 3. deploys
-- [ ] 3.1 Publicar Pages con aprobación del usuario.
+- [x] 3.1 Publicar Pages con aprobación del usuario: publicado el 2027-01-01 (`01e74ba`).
