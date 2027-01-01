@@ -1,20 +1,20 @@
 # Tasks
 
 ## 1. frontend: comprobación de contenido
-- [ ] 1.1 Añadir el verificador a `src/services/ipfs.ts` y el enlace con botón de comprobación a `src/components/impact/common.tsx`.
-- [ ] 1.2 Comprobar la descripción en `src/hooks/useGovernance.ts` y mostrar el resultado en `src/components/GovProposal.tsx`.
-- [ ] 1.3 Usar el enlace comprobable en `src/components/verification/{TreePassport,ProductPassport}.tsx`, `src/components/impact/{TreesTab,TraceTab,IdeasTab}.tsx`, `src/pages/LivingProduct.tsx` y `src/hooks/useLiving.ts` (hash del evento).
-- [ ] 1.4 Comprobar el documento de reglas en `src/services/community.ts` y `src/pages/Community.tsx`.
+- [x] 1.1 Añadir el verificador a `src/services/ipfs.ts` y el enlace con botón de comprobación a `src/components/impact/common.tsx`.
+- [x] 1.2 Comprobar la descripción en `src/hooks/useGovernance.ts` y mostrar el resultado en `src/components/GovProposal.tsx`.
+- [x] 1.3 Usar el enlace comprobable en `src/components/verification/{TreePassport,ProductPassport}.tsx`, `src/components/impact/{TreesTab,TraceTab,IdeasTab}.tsx`, `src/pages/LivingProduct.tsx` y `src/hooks/useLiving.ts` (hash del evento).
+- [x] 1.4 Comprobar el documento de reglas en `src/services/community.ts` y `src/pages/Community.tsx`.
 
 ## 2. frontend: impacto
-- [ ] 2.1 Calcular el reciclado desde `StepRecorded` en `src/hooks/useImpactStats.ts` y `src/services/impact.ts`; mostrar aparte lo declarado en `src/components/impact/ImpactCounters.tsx`.
-- [ ] 2.2 Crear el documento canónico de idea en `src/services/ipfs.ts` y usarlo en `useProposeIdea` (`src/hooks/useImpactNft.ts`), con aviso si ya existe.
-- [ ] 2.3 Mostrar evidencia y avisos de repetición en `src/hooks/useVerification.ts` y `src/components/verification/VerifierPanel.tsx`; aviso de hash repetido en `src/components/impact/TraceTab.tsx`.
+- [x] 2.1 Calcular el reciclado desde `StepRecorded` en `src/hooks/useImpactStats.ts` y `src/services/impact.ts`; mostrar aparte lo declarado en `src/components/impact/ImpactCounters.tsx`.
+- [x] 2.2 Crear el documento canónico de idea en `src/services/ipfs.ts` y usarlo en `useProposeIdea` (`src/hooks/useImpactNft.ts`), con aviso si ya existe.
+- [x] 2.3 Mostrar evidencia y avisos de repetición en `src/hooks/useVerification.ts` y `src/components/verification/VerifierPanel.tsx`; aviso de hash repetido en `src/components/impact/TraceTab.tsx`.
 
 ## 3. frontend: propuestas y textos
-- [ ] 3.1 Mostrar destino, función y aviso de comité en `src/components/GovProposal.tsx`.
-- [ ] 3.2 Textos en `src/locales/{es,en}.json` con paridad; CO2e siempre "estimado".
-- [ ] 3.3 Pruebas en `src/__tests__/{ipfsClient,impactService,impactTabs,useImpactNft,useGovernance,economyUi,community}.test.*`; `pnpm check`.
+- [x] 3.1 Mostrar destino, función y aviso de comité en `src/components/GovProposal.tsx`.
+- [x] 3.2 Textos en `src/locales/{es,en}.json` con paridad; CO2e siempre "estimado".
+- [x] 3.3 Pruebas en `src/__tests__/{ipfsClient,impactService,impactTabs,useImpactNft,useGovernance,economyUi,community}.test.*`; `pnpm check`.
 
 ## 4. experto-circular
 - [ ] 4.1 Corregir el estado de despliegue en `docs/COMUNIDAD.md` y `docs/WALLETS.md` (con `wallets`).
