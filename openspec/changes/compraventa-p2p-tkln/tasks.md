@@ -26,7 +26,7 @@
 - [x] 3.5 Lectura y reclamo de NFT de la V1. Textos en es y en, accesibilidad y `pnpm check`.
 
 ## 4. Fase 1 · ciberseguridad
-- [ ] 4.1 Revisar registro, permisos de moderación, canal privado, manejo de claves y fugas en cadena, IPFS, logs y analítica.
+- [x] 4.1 Revisar registro, permisos de moderación, canal privado, manejo de claves y fugas en cadena, IPFS, logs y analítica.
 
 ## 5. Fase 1 · qa, wallets, deploys y cierre
 - [ ] 5.1 `qa`: cada escenario de `marketplace`, `canal-privado`, `administracion-roles`, `plataforma-web` (fase 1) y `nft-producto-qr`, con prueba y evidencia.
@@ -51,7 +51,7 @@
 - [x] 8.3 Panel de disputas para ambos árbitros. Textos en es y en, accesibilidad y `pnpm check`.
 
 ## 9. Fase 2 · ciberseguridad
-- [ ] 9.1 Auditar `P2PEscrow` (no el autor) y repetir la tabla de fraude como ataques.
+- [x] 9.1 Auditar `P2PEscrow` (no el autor) y repetir la tabla de fraude como ataques.
 
 ## 10. Fase 2 · qa, deploys y cierre
 - [ ] 10.1 `qa`: cada escenario de `intercambio-p2p` y los de fase 2 de `plataforma-web`, con los cinco casos de transferencia y ambos lados de la oferta.
