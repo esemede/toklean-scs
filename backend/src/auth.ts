@@ -137,28 +137,36 @@ export async function verifySignedRequest(
   return { address, nonce, expires };
 }
 
-/** Ventana deslizante en memoria: máximo `limit` eventos por clave en la última hora. */
+/**
+ * Ventana deslizante en memoria: máximo `limit` eventos por clave en la última hora. Guarda como mucho `maxKeys`
+ * claves; al llenarse descarta la que se insertó primero, con coste constante.
+ */
 export class RateLimiter {
   private readonly hits = new Map<string, number[]>();
+  /** Claves en orden de inserción, como búfer circular: `next` apunta a la más antigua cuando está lleno. */
+  private readonly order: string[] = [];
+  private next = 0;
   constructor(
     private readonly limit: number,
     private readonly windowSeconds = 3600,
+    private readonly maxKeys = 10_000,
   ) {}
 
   /** Registra un intento. Devuelve false si la clave ya agotó su cuota. */
   take(key: string, nowSeconds: number): boolean {
-    const recent = (this.hits.get(key) ?? []).filter((t) => nowSeconds - t < this.windowSeconds);
-    if (recent.length >= this.limit) {
-      this.hits.set(key, recent);
-      return false;
-    }
-    recent.push(nowSeconds);
+    const known = this.hits.get(key);
+    const recent = (known ?? []).filter((t) => nowSeconds - t < this.windowSeconds);
+    const allowed = recent.length < this.limit;
+    if (allowed) recent.push(nowSeconds);
+    if (known === undefined) this.track(key);
     this.hits.set(key, recent);
-    if (this.hits.size > 10_000) this.prune(nowSeconds);
-    return true;
+    return allowed;
   }
 
-  private prune(now: number) {
-    for (const [k, v] of this.hits) if (v.every((t) => now - t >= this.windowSeconds)) this.hits.delete(k);
+  private track(key: string) {
+    const oldest = this.order[this.next];
+    if (oldest !== undefined) this.hits.delete(oldest);
+    this.order[this.next] = key;
+    this.next = (this.next + 1) % this.maxKeys;
   }
 }

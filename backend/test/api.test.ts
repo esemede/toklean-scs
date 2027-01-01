@@ -321,9 +321,9 @@ async function signed(kind: 'metadata' | 'media', payload: Uint8Array, ts = cloc
   return authHeader(who.address, ts, signature);
 }
 
-async function post(path: string, payload: Uint8Array | string, auth: string | null, type = 'application/json') {
+async function post(path: string, payload: Uint8Array | string, auth: string | null, type = 'application/json', ip?: string) {
   const bytes = typeof payload === 'string' ? new TextEncoder().encode(payload) : payload;
-  return get(path, { method: 'POST', headers: { 'content-type': type, ...(auth ? { authorization: auth } : {}) }, body: bytes });
+  return get(path, { method: 'POST', headers: { 'content-type': type, ...(auth ? { authorization: auth } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}) }, body: bytes });
 }
 
 describe('POST /v1/media', () => {
@@ -382,6 +382,57 @@ describe('POST /v1/media', () => {
   });
 });
 
+describe('límites de subida', () => {
+  const png = (i: number) => Uint8Array.from([...PNG, i & 0xff, i >> 8]);
+  const upload = async (i: number, ip: string, who = signer) => post('/v1/media', png(i), await signed('media', png(i), clock, who), 'image/png', ip);
+  const account = () => privateKeyToAccount(generatePrivateKey());
+  // Con uploadsPerHour = 10: 30 por red, 10 por cuenta y 200 en total.
+  const invalid = (ip: string) => post('/v1/media', PNG, `ToKlean ${signer.address}.${clock}.0x${'00'.repeat(65)}`, 'image/png', ip);
+
+  it('muchas firmas inválidas no impiden una subida válida desde otra red', async () => {
+    const same: number[] = [];
+    for (let i = 0; i < 250; i++) same.push((await invalid('203.0.113.1')).status);
+    expect(same.filter((s) => s === 401)).toHaveLength(30);
+    expect(same.filter((s) => s === 429)).toHaveLength(220);
+    for (let i = 0; i < 250; i++) expect((await invalid(`198.51.100.${i}`)).status).toBe(401);
+    expect((await upload(0, '192.0.2.10')).status).toBe(201);
+    // Tampoco afectan a una subida válida desde su misma red.
+    expect((await upload(1, '203.0.113.1')).status).toBe(201);
+  });
+
+  it('limita por red aunque cambie la cuenta, y no guarda lo rechazado', async () => {
+    for (let i = 0; i < 30; i++) expect((await upload(i, '203.0.113.1', account())).status).toBe(201);
+    const res = await upload(500, '203.0.113.1', account());
+    expect(res.status).toBe(429);
+    expect((await body(res)).error.code).toBe('rate_limited');
+    expect((await get(`/v1/media/${sha256Hex(png(500))}`)).status).toBe(404);
+    expect((await upload(501, '203.0.113.2', account())).status).toBe(201);
+    clock += 3601;
+    expect((await upload(502, '203.0.113.1', account())).status).toBe(201);
+  });
+
+  it('agrupa las direcciones IPv6 de una misma red /64', async () => {
+    for (let i = 0; i < 30; i++) expect((await upload(i, `2001:db8:1:1::${i + 1}`, account())).status).toBe(201);
+    expect((await upload(600, '2001:db8:1:1:ffff::1', account())).status).toBe(429);
+    expect((await upload(601, '2001:db8:1:2::1', account())).status).toBe(201);
+  });
+
+  it('el cupo global solo lo gastan las subidas que se van a guardar', async () => {
+    // Cuentas firmadas sin permiso y metadata inválida: 210 intentos, más que el cupo global.
+    const payload = new TextEncoder().encode(JSON.stringify(listingMeta()));
+    for (let i = 0; i < 21; i++) {
+      const who = account();
+      for (let j = 0; j < 10; j++) expect((await post('/v1/metadata?kind=listing', payload, await signed('metadata', payload, clock, who))).status).toBe(403);
+    }
+    for (let i = 0; i < 200; i += 10) {
+      const who = account();
+      for (let j = 0; j < 10; j++) expect((await upload(i + j, `198.51.${i}.1`, who)).status).toBe(201);
+    }
+    expect((await upload(700, '192.0.2.10', account())).status).toBe(429);
+    expect((await get(`/v1/media/${sha256Hex(png(700))}`)).status).toBe(404);
+  }, 30_000);
+});
+
 describe('POST /v1/metadata', () => {
   const listingBody = () => JSON.stringify(listingMeta({ image: `ipfs://${CID}` }));
 
@@ -433,6 +484,17 @@ describe('POST /v1/metadata', () => {
     expect(evil.status).toBe(422);
     expect((await body(evil)).error.code).toBe('invalid_media_uri');
     expect((await send(JSON.stringify(listingMeta({ image: 'https://cdn.example.com/x.png' })))).status).toBe(201);
+  });
+
+  it('valida el host del banner igual que el del logo', async () => {
+    const send = async (over: Record<string, unknown>) => {
+      const bytes = new TextEncoder().encode(JSON.stringify({ ...merchantProfile(), ...over }));
+      return post('/v1/metadata?kind=merchant', bytes, await signed('metadata', bytes));
+    };
+    const evil = await send({ banner: 'https://tracker.evil.example/b.png' });
+    expect(evil.status).toBe(422);
+    expect((await body(evil)).error.code).toBe('invalid_media_uri');
+    expect((await send({ banner: `ipfs://${CID}` })).status).toBe(201);
   });
 
   it('is content-addressed: key order does not change the stored URI', async () => {

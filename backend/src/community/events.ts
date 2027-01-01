@@ -60,7 +60,7 @@ export const alertLine = (e: CommunityEvent): string =>
 const newestFirst = (a: CommunityEvent, b: CommunityEvent) => b.block - a.block || b.index - a.index;
 const oldestFirst = (a: CommunityEvent, b: CommunityEvent) => a.block - b.block || a.index - b.index;
 
-export type PassportStatus = 'pending' | 'revoked' | 'final';
+export type PassportStatus = 'pending' | 'revoked' | 'voided' | 'final';
 
 export interface PassportSummary {
   passportId: string;
@@ -92,7 +92,7 @@ export function summarizePassports(events: CommunityEvent[]): Map<string, Passpo
         p.challenges++;
         break;
       case 'Voided':
-        p.status = null;
+        p.status = 'voided';
         break;
       case 'Finalized':
         p.status = 'final';

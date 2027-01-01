@@ -28,6 +28,7 @@ export interface ApiDeps {
   uploadsPerHour: number;
   /**
    * Cuentas cuyas publicaciones, comercio y pedidos no salen en los listados ni en las métricas (cuentas de prueba).
+   * Tampoco entran en el ranking de comunidad.
    * Solo es presentación: la cadena no cambia y las consultas por id o por cuenta siguen respondiendo.
    */
   hiddenAccounts?: string[];
@@ -82,6 +83,9 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
     chain: deps.chain,
     store: deps.store,
     policy: deps.policy,
+    // Holgado respecto a la cuota por cuenta: varias personas pueden compartir una misma conexión.
+    perIp: new RateLimiter(deps.uploadsPerHour * 3),
+    perIpInvalid: new RateLimiter(deps.uploadsPerHour * 3),
     perAddress: new RateLimiter(deps.uploadsPerHour),
     global: new RateLimiter(deps.uploadsPerHour * 20),
     now,
@@ -180,7 +184,9 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
 
       if (path === '/v1/community/ranking') {
         const d = await c.data();
-        return json({ items: CommunityService.ranking(d.events, q.limit), ...meta(d) }, {}, cache);
+        // Las cuentas ocultas salen antes de ordenar, para que las posiciones queden correlativas.
+        const events = d.events.filter((e) => e.name !== 'Finalized' || shown(e.args.producer!));
+        return json({ items: CommunityService.ranking(events, q.limit), ...meta(d) }, {}, cache);
       }
 
       // Puntos por cuenta: el total finalizado se lee del contrato; el detalle sale de los eventos.

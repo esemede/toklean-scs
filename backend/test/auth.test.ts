@@ -48,4 +48,17 @@ describe('RateLimiter', () => {
     expect(rl.take('a', 1099)).toBe(false);
     expect(rl.take('a', 1101)).toBe(true);
   });
+
+  it('no guarda más claves que el tope y descarta primero la más antigua', () => {
+    const rl = new RateLimiter(1, 100, 3);
+    for (const k of ['a', 'b', 'c']) expect(rl.take(k, 0)).toBe(true);
+    expect(rl.take('a', 1)).toBe(false); // volver a consultar no cambia el orden
+    expect(rl.take('d', 1)).toBe(true); // sale 'a'
+    expect(rl.take('b', 1)).toBe(false);
+    expect(rl.take('c', 1)).toBe(false);
+    expect(rl.take('a', 1)).toBe(true); // sale 'b'
+    expect(rl.take('b', 1)).toBe(true);
+    for (let i = 0; i < 50_000; i++) rl.take(`k${i}`, 2);
+    expect((rl as unknown as { hits: Map<string, unknown> }).hits.size).toBe(3);
+  });
 });

@@ -1,6 +1,6 @@
 import { keccak256, toBytes, type Address } from 'viem';
 import { z } from 'zod';
-import { AuthError, RateLimiter, verifyUploadAuth, type UploadKind } from '../auth.ts';
+import { AuthError, ipKey, RateLimiter, verifyUploadAuth, type UploadKind } from '../auth.ts';
 import type { ChainReader } from '../indexer/chain.ts';
 import type { Indexer } from '../indexer/indexer.ts';
 import { canonicalize, schemaFor, sha256Hex, type MetadataKind } from '../metadata/schema.ts';
@@ -26,25 +26,38 @@ export interface UploadDeps {
   chain: ChainReader;
   store: ObjectStore;
   policy: UriPolicy;
+  /** Subidas con firma válida, por red. */
+  perIp: RateLimiter;
+  /** Intentos con firma inválida, por red; contador aparte para no afectar a las subidas válidas. */
+  perIpInvalid: RateLimiter;
   perAddress: RateLimiter;
   global: RateLimiter;
   now: () => number;
 }
 
-async function authenticate(deps: UploadDeps, req: Request, kind: UploadKind, body: Uint8Array): Promise<Address> {
+/**
+ * Firma, límite por cuenta y límite por red, en ese orden. El llamador invoca `commit` (cupo global) justo antes de
+ * guardar, cuando la subida ya pasó todas las comprobaciones.
+ */
+async function authorize(deps: UploadDeps, req: Request, kind: UploadKind, body: Uint8Array): Promise<{ address: Address; commit: () => void }> {
   const now = deps.now();
-  if (!deps.global.take('*', now)) throw new ApiError(429, 'rate_limited', 'El servicio de subidas está saturado, intenta más tarde');
+  const raw = req.headers.get('cf-connecting-ip');
+  const ip = raw ? ipKey(raw) : null;
+  const limited = (message: string) => new ApiError(429, 'rate_limited', message);
   let address: Address;
   try {
     address = await verifyUploadAuth(req.headers.get('authorization'), kind, sha256Hex(body), now);
   } catch (e) {
-    if (e instanceof AuthError) throw new ApiError(401, `auth_${e.code}`, e.message);
-    throw e;
+    if (!(e instanceof AuthError)) throw e;
+    if (ip && !deps.perIpInvalid.take(ip, now)) throw limited('Demasiados intentos no autorizados desde tu red');
+    throw new ApiError(401, `auth_${e.code}`, e.message);
   }
-  if (!deps.perAddress.take(address.toLowerCase(), now)) {
-    throw new ApiError(429, 'rate_limited', 'Superaste el máximo de subidas por hora para esta cuenta');
-  }
-  return address;
+  if (!deps.perAddress.take(address.toLowerCase(), now)) throw limited('Superaste el máximo de subidas por hora para esta cuenta');
+  if (ip && !deps.perIp.take(ip, now)) throw limited('Superaste el máximo de subidas por hora desde tu red');
+  const commit = () => {
+    if (!deps.global.take('*', now)) throw limited('El servicio de subidas está saturado, intenta más tarde');
+  };
+  return { address, commit };
 }
 
 /** Imagen de producto o logo: PNG, JPEG o WebP de hasta 2 MB, firmada por la cuenta que sube. */
@@ -52,7 +65,8 @@ export async function uploadMedia(deps: UploadDeps, req: Request, body: Uint8Arr
   if (body.byteLength === 0) throw new ApiError(400, 'empty_body', 'El cuerpo está vacío');
   const type = sniffImage(body);
   if (!type) throw new ApiError(415, 'unsupported_media', 'Sólo PNG, JPEG o WebP');
-  await authenticate(deps, req, 'media', body);
+  const { commit } = await authorize(deps, req, 'media', body);
+  commit();
   const stored = await deps.store.put('media', body, type);
   return { uri: stored.uri, id: stored.id, contentType: type, bytes: body.byteLength, durable: deps.store.durable };
 }
@@ -66,7 +80,7 @@ const kindQuery = z.enum(['listing', 'merchant']);
 export async function uploadMetadata(deps: UploadDeps, req: Request, kindParam: string | null, body: Uint8Array) {
   const kind = kindQuery.safeParse(kindParam);
   if (!kind.success) throw new ApiError(400, 'invalid_kind', 'kind debe ser listing o merchant');
-  const address = await authenticate(deps, req, 'metadata', body);
+  const { address, commit } = await authorize(deps, req, 'metadata', body);
 
   let json: unknown;
   try {
@@ -80,7 +94,7 @@ export async function uploadMetadata(deps: UploadDeps, req: Request, kindParam: 
   }
 
   const data = parsed.data as Record<string, unknown>;
-  const media = [data.image, data.logo, ...((data.images as string[] | undefined) ?? [])].filter((u): u is string => typeof u === 'string');
+  const media = [data.image, data.logo, data.banner, ...((data.images as string[] | undefined) ?? [])].filter((u): u is string => typeof u === 'string');
   for (const uri of media) {
     if (!resolveUri(uri, deps.policy)) throw new ApiError(422, 'invalid_media_uri', `Imagen en un host no permitido: ${uri.slice(0, 80)}`);
   }
@@ -93,6 +107,7 @@ export async function uploadMetadata(deps: UploadDeps, req: Request, kindParam: 
 
   const canonical = new TextEncoder().encode(canonicalize(parsed.data));
   if (canonical.byteLength > MAX_METADATA_BYTES) throw new ApiError(413, 'too_large', 'La metadata es demasiado grande');
+  commit();
   const stored = await deps.store.put('metadata', canonical, 'application/json');
   return { uri: stored.uri, uriHash: keccak256(toBytes(stored.uri)), id: stored.id, durable: deps.store.durable };
 }

@@ -109,15 +109,15 @@ describe('API /v1/community', () => {
     },
   };
 
-  async function setup(withCommunity = true) {
+  async function setup(withCommunity = true, logsIn: RawLog[] = LOGS, hiddenAccounts: string[] = []) {
     const store = new MemoryLogStore();
-    await store.append(LOGS, 200);
+    await store.append(logsIn, 200);
     const logs = new LogIndex({ reader: { getBlockNumber: async () => 300n, getLogs: async () => [] }, store, startBlock: 1, addresses: [RB, IL] });
     const indexer = new Indexer({ chain: new FakeChain(), chainId: 31337, startBlock: 1, snapshots: new MemorySnapshotStore(), fetchJson: async () => ({}), policy: POLICY });
     indexer.state = emptyState(31337, 1);
     const community = withCommunity ? new CommunityService({ addresses: ADDRS, startBlock: 12344703, logs, chain, cacheMs: 0 }) : undefined;
     const deployment = parseDeployment({ chainId: 31337, ToKleanToken: P1, CircularProductNFT: P1, ToKleanMerchantRegistry: P1, ToKleanCatalog: P1, ToKleanMarketplace: P1, marketplaceStartBlock: 1 });
-    const api = createApi({ indexer, chain: new FakeChain(), store: new FileStore(tmpdir(), POLICY.baseUrl), deployment, policy: POLICY, corsOrigins: [], uploadsPerHour: 10, logs, community });
+    const api = createApi({ indexer, chain: new FakeChain(), store: new FileStore(tmpdir(), POLICY.baseUrl), deployment, policy: POLICY, corsOrigins: [], uploadsPerHour: 10, logs, community, hiddenAccounts });
     return async (path: string) => {
       const res = await api(new Request(`http://x${path}`));
       return { status: res.status, json: async () => (await res.json()) as any };
@@ -140,6 +140,20 @@ describe('API /v1/community', () => {
   it('devuelve el ranking', async () => {
     const get = await setup();
     expect((await (await get('/v1/community/ranking?limit=5')).json()).items).toEqual([{ rank: 1, account: P1, points: '7500', passports: 2 }]);
+  });
+
+  it('excluye las cuentas ocultas del ranking antes de numerar, sin tocar sus puntos', async () => {
+    const get = await setup(true, [...LOGS, il('Finalized', { passportId: 4n, producer: P2, points: 100n, ruleVersion: 1n, timestamp: 1900n }, 180)], [getAddress(P1)]);
+    expect((await (await get('/v1/community/ranking?limit=1')).json()).items).toEqual([{ rank: 1, account: P2, points: '100', passports: 1 }]);
+    expect((await (await get(`/v1/community/points/${P1}`)).json()).points).toBe('7500');
+  });
+
+  it('informa voided sin contarlo como impugnación y vuelve a pending al atestar de nuevo', async () => {
+    const attested = (attempt: bigint, block: number) => il('Attested', { passportId: 9n, producer: P1, attester: ATT, points: 10n, ruleVersion: 1n, attempt, evidenceHash: H, uri: 'ipfs://e' }, block);
+    const voided = [attested(1n, 180), il('Voided', { passportId: 9n, caller: ADMIN, attester: ATT, attempt: 1n }, 181)];
+    const read = async (logs: RawLog[]) => (await (await (await setup(true, logs))('/v1/community/attestations?passportId=9')).json()).items[0];
+    expect(await read(voided)).toMatchObject({ status: 'voided', challenges: 0 });
+    expect(await read([...voided, attested(2n, 182)])).toMatchObject({ status: 'pending' });
   });
 
   it('lista atestaciones y desafíos, con filtros', async () => {
