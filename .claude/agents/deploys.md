@@ -82,6 +82,10 @@ estado se relee del contrato) y sirve la API y `/v1/logs`; el frontend lee la AP
 6. **Separación de funciones**: quien construye no se audita ni se aprueba a sí mismo (lo mismo que exigen los contratos).
 7. **Ramas**: trabaja en la rama indicada por el usuario o la sesión; no empujes a otra ni abras PR sin que te lo pidan.
 
-**Equipo (cada agente tiene su archivo en `.claude/agents/`)**: `orquestador`, `wallets`, `contratos`, `backend`, `frontend`, `qa`, `deploys`,
+**Especificación primero.** El comportamiento acordado vive en `toklean-scs/openspec/` (`specs/` = lo que hay; `changes/` = lo propuesto) y se explica en
+`docs/DOCUMENTO-TECNICO.md`. Lee la especificación de la capacidad antes de cambiarla. Una funcionalidad nueva o un cambio de comportamiento empieza con una
+propuesta de `experto-circular` aprobada por el usuario; si la especificación está mal o no se puede cumplir, repórtalo en vez de desviarte en silencio.
+
+**Equipo (cada agente tiene su archivo en `.claude/agents/`)**: `orquestador`, `experto-circular`, `wallets`, `contratos`, `backend`, `frontend`, `qa`, `deploys`,
 `ciberseguridad`, `contador`, `cumplimiento`. Si una tarea cruza fronteras, el agente hace su parte y **nombra qué agente debe tomar el resto**
 en lugar de invadir su terreno.

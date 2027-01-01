@@ -1,0 +1,99 @@
+# administracion-roles Specification
+
+## Purpose
+Gobernar operaciones privilegiadas con roles on-chain (`AccessControl`) y ofrecer en `/admin` un panel que muestra a cada wallet solo lo que sus roles permiten, con destinos fijos y verificaciones antes de firmar. La autorización real está en los contratos.
+
+## Requirements
+
+### Requirement: Autorización en los contratos
+Las funciones privilegiadas SHALL exigir su rol on-chain y revertir para cualquier otra cuenta, con independencia del panel.
+
+#### Scenario: Llamada directa sin rol
+- **WHEN** una cuenta sin `MERCHANT_ADMIN_ROLE` llama `reviewMerchant` fuera del panel
+- **THEN** la transacción revierte
+
+### Requirement: Separación de funciones on-chain
+Los contratos MUST impedir que el fabricante certifique su propio pasaporte y que una misma cuenta ejerza a la vez como atestador e impugnador de puntos.
+
+#### Scenario: Autocertificación
+- **WHEN** el fabricante con `VERIFIER_ROLE` llama `certify` sobre su producto
+- **THEN** revierte con `SelfVerification`
+
+### Requirement: Detección de roles y acceso
+El panel SHALL leer `hasRole` de la wallet conectada en cada contrato configurado, mostrar solo secciones con al menos una acción permitida y no montar el contenido sin el rol. Una lectura fallida MUST contar como sin rol. El enlace del pie aparece solo con algún rol.
+
+#### Scenario: Wallet sin roles
+- **WHEN** una wallet sin roles abre `/admin`
+- **THEN** ve el aviso de que no tiene roles y ninguna sección
+
+#### Scenario: Sin wallet
+- **WHEN** no hay wallet conectada
+- **THEN** se pide conectar
+
+### Requirement: Destinos y red fijos
+El panel MUST tomar la dirección destino solo de `config/deployments` y operar solo en Sepolia (11155111); ningún campo permite escribir un destino.
+
+#### Scenario: Red equivocada
+- **WHEN** la wallet está en otra red
+- **THEN** no se puede revisar ni firmar y se ofrece cambiar de red
+
+### Requirement: Validación de argumentos
+El panel SHALL rechazar direcciones cero o con checksum inválido, enteros fuera de límites (factor 0-5.000, comisión 0-1.000 bps, POR y APR 0-5.000 bps, plazos 1-30, 3-60 y 7-90 días), URIs que no sean `https` o `ipfs` y montos sobre topes de interfaz.
+
+#### Scenario: Faucet sobre el tope
+- **WHEN** se indica un monto de faucet mayor que 1.000 TKLN
+- **THEN** el campo muestra error y no se simula
+
+### Requirement: Simulación y revisión antes de firmar
+Cada acción SHALL simularse, estimar gas y mostrar contrato, dirección, función, argumentos, selector y calldata; si revierte MUST NOT enviarse. El gas se fija en la estimación más 25 % y se vuelve a simular antes de firmar.
+
+#### Scenario: Simulación fallida
+- **WHEN** la simulación revierte
+- **THEN** se muestra el error decodificado y no se abre la firma
+
+#### Scenario: Cambio de cuenta
+- **WHEN** cambia la cuenta o la red después de revisar
+- **THEN** la revisión se descarta o el envío se aborta
+
+### Requirement: Palabra de confirmación
+El panel SHALL exigir escribir `PAUSAR` para pausas, `ADMIN` para conceder, revocar o renunciar `DEFAULT_ADMIN_ROLE` o revocarse a uno mismo, `RENUNCIAR` para otras renuncias y `CONFIRMAR` para acciones sensibles y roles no operativos.
+
+#### Scenario: Conceder rol operativo
+- **WHEN** se concede `VERIFIER_ROLE`
+- **THEN** no se pide palabra
+
+#### Scenario: Conceder MINTER_ROLE
+- **WHEN** se concede `MINTER_ROLE`
+- **THEN** el botón de firma se habilita solo al escribir `CONFIRMAR`
+
+### Requirement: Protección del último administrador
+El panel MUST bloquear revocar o renunciar `DEFAULT_ADMIN_ROLE` si ninguna otra cuenta conocida lo conservaría o si no puede comprobarlo.
+
+#### Scenario: Único administrador conocido
+- **WHEN** el único admin conocido intenta renunciar
+- **THEN** la acción se bloquea antes de simular
+
+### Requirement: Verificación posterior
+Tras firmar, el panel SHALL esperar el recibo, releer los campos modificados que tengan lectura declarada y avisar a la API (`POST /v1/sync`) en acciones del marketplace; un fallo de relectura se informa sin presentar la transacción como fallida.
+
+#### Scenario: Relectura fallida
+- **WHEN** la transacción confirma pero la lectura posterior falla
+- **THEN** se indica éxito de la transacción y que no se pudo verificar
+
+### Requirement: Secciones del panel
+El panel SHALL ofrecer factores de energía, comercios, roles, pausas (8 contratos y `emergencyPause` de gobernanza), apelaciones de comunidad y parámetros. No cubre `RuleBook.publish`, `attest`, `challenge`, `ProductNFT` ni `ProductImpact`.
+
+#### Scenario: Aprobar un comercio
+- **WHEN** una cuenta con `MERCHANT_ADMIN_ROLE` aprueba un comercio pendiente y firma
+- **THEN** se ejecuta `reviewMerchant(account, true)`
+
+### Requirement: Revisión de declaraciones de producción
+`/admin/certificaciones` SHALL permitir revisar publicaciones a quien tenga `DEFAULT_ADMIN_ROLE` del registro de comercios o `VERIFIER_ROLE` del pasaporte; la API MUST comprobarlo on-chain, exigir firma de un solo uso y rechazar la revisión de una publicación propia.
+
+#### Scenario: Revisor sin rol
+- **WHEN** una cuenta sin esos roles envía una decisión
+- **THEN** responde 403 `not_reviewer`
+
+#### Scenario: Publicación propia
+- **WHEN** el revisor es el vendedor
+- **THEN** responde 403 `self_review`

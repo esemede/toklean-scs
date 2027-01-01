@@ -5,8 +5,9 @@ Punto de entrada para cualquier agente. Es corto a propósito: dice **qué hacer
 ## Al empezar (en este orden)
 1. Este archivo.
 2. `docs/MAPA-PROYECTO.md`: qué archivos componen cada funcionalidad y quién la atiende.
-3. Solo lo que tu tarea necesite: `AGENTS.md` (arquitectura, API, configuración), `docs/GUIA-PROYECTO.md` (producción, direcciones, cuentas, secretos, pendientes), `CONTEXT.md` (historia e incidentes).
-4. `git fetch` y `git status` en **ambos** repos (`toklean-scs`, `toklean-front`).
+3. La especificación de lo que vas a tocar: `openspec/specs/<capacidad>/spec.md` (y `docs/DOCUMENTO-TECNICO.md` para el porqué).
+4. Solo lo que además necesite la tarea: `AGENTS.md` (arquitectura, API, configuración), `docs/GUIA-PROYECTO.md` (producción, direcciones, cuentas, secretos, pendientes), `CONTEXT.md` (historia e incidentes).
+5. `git fetch` y `git status` en **ambos** repos (`toklean-scs`, `toklean-front`).
 
 **Precedencia si se contradicen:** código y cadena > `deployments/11155111.json` > `CLAUDE.md` / `GUIA-PROYECTO.md` > `AGENTS.md` > `CONTEXT.md`. Lo medido manda sobre lo escrito.
 
@@ -25,6 +26,7 @@ El grafo orienta; no sustituye leer el archivo antes de cambiarlo. Las aristas `
 | Si la tarea es… | Agente | Debe entregar |
 |---|---|---|
 | Cruza varias áreas | `orquestador` (planifica; delega la sesión principal) | plan con responsable y verificación |
+| Definir o cambiar qué hace el sistema; Ley REP, materiales, logística | `experto-circular` | propuesta en `openspec/changes/`, documento técnico |
 | Contrato Solidity | `contratos` | pruebas Foundry, `forge fmt`, tamaño/gas, ABIs |
 | API, indexador, Worker, D1 | `backend` | `pnpm check`, `check:alignment`, `worker:release --dry-run` |
 | Páginas, hooks, i18n, UX | `frontend` | `pnpm check`, es/en con paridad |
@@ -35,7 +37,7 @@ El grafo orienta; no sustituye leer el archivo antes de cambiarlo. Las aristas `
 | Tesorería, comisiones | `contador` | reportes reproducibles |
 | Ley REP, datos, afirmaciones ambientales | `cumplimiento` | análisis; no es asesoría legal |
 
-Flujo normal de una funcionalidad: `contratos`/`backend` (interfaz escrita en `docs/`) → `frontend` → `ciberseguridad` → `qa` → `deploys`. Cada agente parte sin contexto: dale objetivo, archivos, restricciones y cómo se verifica.
+Flujo normal de una funcionalidad: `experto-circular` (propuesta) → aprobación del usuario → `contratos`/`backend` → `frontend` → `ciberseguridad` → `qa` → `deploys` → `experto-circular` (`openspec archive`). Cada agente parte sin contexto: dale objetivo, archivos, restricciones y cómo se verifica.
 
 ## Reglas que no se negocian
 - **Nada irreversible o externo sin aprobación explícita del usuario:** despliegues, fusiones a `main`, transacciones, cambios de DNS o de datos de producción. Una aprobación no se extiende a otra cosa.
@@ -55,6 +57,7 @@ Flujo normal de una funcionalidad: `contratos`/`backend` (interfaz escrita en `d
 
 ## Comandos
 ```bash
+OPENSPEC_TELEMETRY=0 npx -y @fission-ai/openspec@2.5.0 validate --all --strict   # especificación (Node >= 22.20)
 forge build --sizes && forge test && forge fmt --check
 cd backend && pnpm check && pnpm check:alignment && pnpm worker:release --dry-run
 cd ../../toklean-front && pnpm install && pnpm check
