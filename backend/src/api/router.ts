@@ -37,7 +37,7 @@ export interface ApiDeps {
   community?: CommunityService;
   /** Bóveda del QR y revisiones. Sin ella, `/v1/vault` y `/v1/reviews` responden 404. */
   private?: PrivateOptions;
-  /** Mapa de reciclaje. Sin él, `/v1/map/points` responde 404. */
+  /** Mapa de reciclaje. Sin él, `/v1/map/*` responde 404. */
   map?: MapService;
   now?: () => number;
 }
@@ -148,6 +148,11 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
       const q = mapQuery.parse(params);
       const body = await deps.map.points(q.lat, q.lon, req.headers.get('cf-connecting-ip'));
       return json(body, {}, body.stale ? 'public, max-age=60' : 'public, max-age=300');
+    }
+
+    if (method === 'GET' && path === '/v1/map/stats') {
+      if (!deps.map) throw new ApiError(404, 'not_found', 'Este backend no sirve el mapa');
+      return json(await deps.map.stats(), {}, 'public, max-age=3600');
     }
 
     if (method === 'GET' && path === '/v1/logs') {

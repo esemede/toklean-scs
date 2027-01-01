@@ -20,6 +20,7 @@ function database() {
   for (const m of ['0005_map_points', '0006_map_previous_batch']) db.exec(readFileSync(new URL(`../worker/migrations/${m}.sql`, import.meta.url), 'utf8'));
   const statement = (sql: string, args: any[] = []) => ({
     bind: (...a: any[]) => statement(sql, a),
+    first: () => db.prepare(sql).get(...args) ?? null,
     all: () => ({ results: db.prepare(sql).all(...args) }),
   });
   const d1 = { prepare: statement, batch: async (s: { all(): unknown }[]) => s.map((x) => x.all()) };
@@ -32,13 +33,15 @@ function setup(over: Partial<MapServiceOptions> = {}) {
   const { db, load, store } = database();
   load();
   const points = vi.spyOn(store, 'points');
+  const stats = vi.spyOn(store, 'stats');
   const map = new MapService({ store, now: () => clock.t, ...over });
   const api = createApi({ map, corsOrigins: ['https://toklean.cl'], uploadsPerHour: 1, deployment: {}, indexer: { state: {} }, private: undefined } as unknown as ApiDeps);
-  const get = async (query: string, headers: Record<string, string> = {}) => {
-    const res = await api(new Request(`https://api.test/v1/map/points${query}`, { headers }));
+  const request = async (path: string, headers: Record<string, string> = {}) => {
+    const res = await api(new Request(`https://api.test/v1/map/${path}`, { headers }));
     return { res, body: (await res.json()) as any };
   };
-  return { clock, db, load, points, get };
+  const get = (query: string, headers?: Record<string, string>) => request(`points${query}`, headers);
+  return { clock, db, load, points, stats, get, getStats: (headers?: Record<string, string>) => request('stats', headers) };
 }
 
 describe('celda', () => {
@@ -317,5 +320,62 @@ describe('GET /v1/map/points', () => {
     expect((await get(Q)).res.status).toBe(422);
     expect(parseRegions('')).toEqual(parseRegions(undefined));
     for (const bad of ['1,2,3', 'a,b,c,d', '1,,2,3', '10,0,0,1', '0,0,91,1']) expect(() => parseRegions(bad)).toThrow('MAP_REGIONS');
+  });
+});
+
+describe('GET /v1/map/stats', () => {
+  const recycling = (id: number, type: string, ...materials: string[]) =>
+    item(id, { amenity: 'recycling', recycling_type: type, ...Object.fromEntries(materials.map((m) => [`recycling:${m}`, 'yes'])) });
+
+  it('responde el contrato con las métricas del lote vigente', async () => {
+    const { getStats, db, load } = setup();
+    db.exec(buildSql('otra', DATE, [recycling(99, 'centre', 'paper')]).sql);
+    load([recycling(50, 'centre', 'oil')], DATE + 1); // lote anterior, no cuenta
+    const materials = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+    db.exec(buildSql('osm', DATE + 2, [recycling(1, 'centre', ...materials, 'paper'), recycling(2, 'container', 'paper', 'i'), item(3, { shop: 'scrap_yard' })], { allowBigChange: true }).sql);
+    const { res, body } = await getStats({ origin: 'https://toklean.cl' });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe('https://toklean.cl');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect(body).toEqual({
+      total: 3,
+      byCategory: { punto_limpio: 1, contenedor: 1, acopio: 1, industria: 0, otro: 0 },
+      materials: [{ key: 'i', count: 2 }, { key: 'paper', count: 2 }, ...['a', 'b', 'c', 'd', 'e', 'f'].map((key) => ({ key, count: 1 }))],
+      dataDate: new Date((DATE + 2) * 1000).toISOString(),
+      source: 'OpenStreetMap',
+      attribution: '© OpenStreetMap contributors (ODbL)',
+    });
+  });
+
+  it('agrega una vez por lote', async () => {
+    const { getStats, stats, db, clock } = setup();
+    await getStats();
+    await getStats();
+    clock.t += CACHE_SECONDS;
+    await getStats();
+    expect(stats).toHaveBeenCalledTimes(1);
+    db.exec(buildSql('osm', DATE + 100, [item(1), item(2)], { allowBigChange: true }).sql);
+    expect((await getStats()).body.total).toBe(1); // aún no toca mirar el lote
+    clock.t += CACHE_SECONDS;
+    expect((await getStats()).body.total).toBe(2);
+    expect(stats).toHaveBeenCalledTimes(2);
+  });
+
+  it('503 sin importación o sin la migración', async () => {
+    for (const sql of ['DELETE FROM map_sources', 'DROP TABLE map_points']) {
+      const { getStats, db } = setup();
+      db.exec(sql);
+      const { res, body } = await getStats();
+      expect(res.status).toBe(503);
+      expect(body.error.code).toBe('map_unavailable');
+    }
+  });
+
+  it('sirve la última copia si la base falla', async () => {
+    const { getStats, db, clock } = setup();
+    await getStats();
+    db.exec('DROP TABLE map_sources');
+    clock.t += CACHE_SECONDS;
+    expect((await getStats()).body.total).toBe(1);
   });
 });

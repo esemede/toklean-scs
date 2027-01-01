@@ -27,7 +27,20 @@ export interface MapPoints {
   items: MapItem[];
 }
 
+/** Agregados de un lote completo. */
+export interface MapStats {
+  batch: string;
+  dataDate: number;
+  byCategory: Partial<Record<MapCategory, number>>;
+  /** Materiales más frecuentes, de mayor a menor. */
+  materials: { key: string; count: number }[];
+}
+
 export interface MapStore {
+  /** Lote vigente (lee una sola fila), o `null` si todavía no hay ninguna importación. */
+  batch(): Promise<string | null>;
+  /** Agregados del lote vigente (lee todos sus puntos). */
+  stats(materials: number): Promise<MapStats | null>;
   /** `null` si todavía no hay ninguna importación. */
   points(cell: Cell, limit: number): Promise<MapPoints | null>;
 }
