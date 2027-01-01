@@ -48,7 +48,7 @@ contract MarketplaceInvariantOnCatalogV2 is StdInvariant, MarketplaceV2Base {
     MarketplaceHandlerV2 handler;
     address[] actors;
 
-    function setUp() public override {
+    function setUp() public virtual override {
         super.setUp();
         actors.push(seller);
         actors.push(buyer);

@@ -5,10 +5,10 @@
 - [ ] 0.2 `cumplimiento`: leer el texto vigente de las fuentes citadas, validar la lista de artículos prohibidos, los avisos y la retención de datos; preparar las preguntas para el abogado.
 
 ## 1. Fase 1 · contratos
-- [ ] 1.1 `src/v2/OpenSellerRegistry.sol`: venta abierta, perfil opcional, suspensión con motivo, ventas y valoraciones, con las funciones que usan catálogo, marketplace y `ProductImpact`.
-- [ ] 1.2 Ejecutar las suites de catálogo V2, marketplace, `ProductNFT` e invariantes con el registro nuevo, sin cambiar el código de esos contratos.
-- [ ] 1.3 Script de despliegue de la fase 1: cableado, `setAcceptedPayment(2, false)` y cesión de roles; prueba que compruebe el estado final.
-- [ ] 1.4 `forge test`, `forge fmt --check`, `forge build --sizes` y gas de creación medido en Sepolia de los cinco contratos.
+- [x] 1.1 `src/v2/OpenSellerRegistry.sol`: venta abierta, perfil opcional, suspensión con motivo, ventas y valoraciones, con las funciones que usan catálogo, marketplace y `ProductImpact`.
+- [x] 1.2 Ejecutar las suites de catálogo V2, marketplace, `ProductNFT` e invariantes con el registro nuevo, sin cambiar el código de esos contratos.
+- [x] 1.3 Script de despliegue de la fase 1: cableado, `setAcceptedPayment(2, false)` y cesión de roles; prueba que compruebe el estado final.
+- [x] 1.4 `forge test`, `forge fmt --check`, `forge build --sizes` y gas de creación medido en Sepolia de los cinco contratos.
 
 ## 2. Fase 1 · backend
 - [ ] 2.1 Esquema `toklean.listing/2` con tipo, condición, defectos, declaración y versión de las reglas; seguir leyendo `listing/1` de la V1.
@@ -36,9 +36,9 @@
 - [ ] 5.5 `qa`: recorrido en Sepolia con wallet real: publicar, comprar, entregar, disputar, denunciar y suspender.
 
 ## 6. Fase 2 · contratos
-- [ ] 6.1 `src/v2/P2PEscrow.sol` según `design.md`: ofertas, operaciones, compromisos, límites, disputas, escalamiento, pausa y retiros.
-- [ ] 6.2 Pruebas por escenario, fuzz de montos e invariante de saldo; wallets que rechazan tokens y reentrada.
-- [ ] 6.3 Medir tamaño y gas. Si supera 9.000 bytes o 15.100.000 de gas, detenerse e informar para dividir el diseño.
+- [x] 6.1 `src/v2/P2PEscrow.sol` según `design.md`: ofertas, operaciones, compromisos, límites, disputas, escalamiento, pausa y retiros.
+- [x] 6.2 Pruebas por escenario, fuzz de montos e invariante de saldo; wallets que rechazan tokens y reentrada.
+- [x] 6.3 Medir tamaño y gas. Si supera 9.000 bytes o 15.100.000 de gas, detenerse e informar para dividir el diseño.
 
 ## 7. Fase 2 · backend
 - [ ] 7.1 Indexar ofertas y operaciones; API con filtros, historial y precio de referencia.

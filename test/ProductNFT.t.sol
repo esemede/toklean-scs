@@ -930,7 +930,7 @@ contract ProductNFTInvariantTest is StdInvariant, ProductNFTBase {
     uint256[] listings;
     uint256[] passports;
 
-    function setUp() public override {
+    function setUp() public virtual override {
         super.setUp();
         buyers.push(buyer);
         buyers.push(makeAddr("buyer2"));

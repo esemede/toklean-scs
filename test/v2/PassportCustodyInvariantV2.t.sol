@@ -131,7 +131,7 @@ contract PassportHandler is Test {
 contract PassportCustodyInvariantV2 is StdInvariant, MarketplaceV2Base {
     PassportHandler handler;
 
-    function setUp() public override {
+    function setUp() public virtual override {
         super.setUp();
         LivingProduct living = new LivingProduct(IProductPassport(address(products)));
         vm.prank(admin);
