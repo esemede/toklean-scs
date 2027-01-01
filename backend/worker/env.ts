@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { z } from 'zod';
-import { parseDeployment, type Deployment } from '../src/deployment-schema.ts';
+import { compraventaDeployment, parseDeployment, type Deployment } from '../src/deployment-schema.ts';
 import { parseRegions, type Region } from '../src/map/region.ts';
 
 /** Bindings y variables del Worker (ver wrangler.toml). Los secretos se definen con `wrangler secret put`. */
@@ -20,6 +20,21 @@ export interface Env {
   VAULT_KEY_PREVIOUS?: string;
   /** ProductNFT (NFT como producto): activa la bóveda del QR. */
   PRODUCT_NFT?: string;
+
+  /** Secreto opcional: 32 bytes en base64 (distinto de VAULT_KEY) que cifran el canal privado. */
+  TRADE_DATA_KEY?: string;
+  /** Secreto: clave anterior, sólo para descifrar durante una rotación. */
+  TRADE_DATA_KEY_PREVIOUS?: string;
+  /** Compraventa (las seis juntas o ninguna). */
+  OPEN_SELLER_REGISTRY?: string;
+  CATALOG_V2?: string;
+  MARKETPLACE_V2?: string;
+  PRODUCT_IMPACT_V2?: string;
+  PRODUCT_NFT_V2?: string;
+  COMPRAVENTA_START_BLOCK?: string;
+  /** Intercambio P2P (las dos o ninguna). */
+  P2P_ESCROW?: string;
+  P2P_START_BLOCK?: string;
 
   CHAIN_ID: string;
   MARKETPLACE_START_BLOCK: string;
@@ -74,7 +89,12 @@ export interface WorkerConfig {
   /** Cuentas de prueba fuera de listados y métricas. */
   hiddenAccounts: string[];
   rpcUrl: string;
+  /** Deployment activo: el de la compraventa si está configurada, si no la V1. */
   deployment: Deployment;
+  /** La V1, cuando la compraventa está activa. */
+  legacy?: Deployment;
+  tradeDataKey?: string;
+  tradeDataKeyPrevious?: string;
   pinataJwt?: string;
   pinataApiUrl?: string;
   vaultKey?: string;
@@ -109,10 +129,23 @@ export function readConfig(env: Env): WorkerConfig {
     ImpactLedger: env.IMPACT_LEDGER || undefined,
     communityStartBlock: env.COMMUNITY_START_BLOCK ? int(env.COMMUNITY_START_BLOCK, 0) : undefined,
     ProductNFT: env.PRODUCT_NFT || undefined,
+    OpenSellerRegistry: env.OPEN_SELLER_REGISTRY || undefined,
+    ToKleanCatalogV2: env.CATALOG_V2 || undefined,
+    ToKleanMarketplaceV2: env.MARKETPLACE_V2 || undefined,
+    ProductImpactV2: env.PRODUCT_IMPACT_V2 || undefined,
+    ProductNFTV2: env.PRODUCT_NFT_V2 || undefined,
+    compraventaStartBlock: env.COMPRAVENTA_START_BLOCK ? int(env.COMPRAVENTA_START_BLOCK, 0) : undefined,
+    P2PEscrow: env.P2P_ESCROW || undefined,
+    p2pStartBlock: env.P2P_START_BLOCK ? int(env.P2P_START_BLOCK, 0) : undefined,
   });
+  if ((deployment.P2PEscrow === undefined) !== (deployment.p2pStartBlock === undefined)) throw new Error('P2P_ESCROW y P2P_START_BLOCK deben definirse juntas');
+  const active = compraventaDeployment(deployment);
   return {
     rpcUrl: base.RPC_URL,
-    deployment,
+    deployment: active ?? deployment,
+    legacy: active ? deployment : undefined,
+    tradeDataKey: env.TRADE_DATA_KEY || undefined,
+    tradeDataKeyPrevious: env.TRADE_DATA_KEY_PREVIOUS || undefined,
     pinataJwt: base.PINATA_JWT || undefined,
     pinataApiUrl: env.PINATA_API_URL || undefined,
     vaultKey: env.VAULT_KEY || undefined,

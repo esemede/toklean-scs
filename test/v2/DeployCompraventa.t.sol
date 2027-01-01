@@ -30,7 +30,7 @@ contract DeployCompraventaTest is MarketplaceBase {
     }
 
     function _cfg() internal view returns (DeployCompraventa.Cfg memory) {
-        return DeployCompraventa.Cfg(admin, merchantAdmin, arbiter, treasury, FEE, POR_BPS);
+        return DeployCompraventa.Cfg(admin, merchantAdmin, arbiter, treasury, FEE, 0);
     }
 
     function _run() internal returns (DeployCompraventa.Deployed memory) {
@@ -102,24 +102,84 @@ contract DeployCompraventaTest is MarketplaceBase {
         assertEq(uint8(d.market.getOrder(orderId).status), uint8(ToKleanMarketplace.OrderStatus.Completed));
     }
 
-    function test_GrantsMinterWhenDeployerIsTokenAdmin() public {
+    /// @dev Sin POR, el marketplace no recibe `MINTER_ROLE` aunque el deployer pudiera darlo.
+    function test_MinterOnlyWhenPorIsEnabled() public {
         vm.prank(admin);
         token.grantRole(0, address(script));
         DeployCompraventa.Deployed memory d = _run();
-        assertTrue(token.hasRole(token.MINTER_ROLE(), address(d.market)));
+        bytes32 minter = token.MINTER_ROLE();
+        assertEq(d.market.porRewardBps(), 0);
+        assertFalse(token.hasRole(minter, address(d.market)));
+
+        DeployCompraventa.Cfg memory c = _cfg();
+        c.porBps = POR_BPS;
+        d = script.deploy(c, token, products, address(living));
+        assertEq(d.market.porRewardBps(), POR_BPS);
+        assertTrue(token.hasRole(minter, address(d.market)));
     }
 
+    /// @dev Auditoría H3: dos wallets del mismo dueño emitían POR revendiéndose un pasaporte.
+    function test_ResellingAPassportEmitsNoPor() public {
+        DeployCompraventa.Deployed memory d = _run();
+        uint256 passport = _certifiedProduct(stranger);
+        _fundBuyer(stranger, 1 ether);
+        (address s, address b) = (stranger, buyer);
+        vm.prank(s);
+        token.setApprovalForAll(address(d.market), true);
+        vm.prank(b);
+        token.setApprovalForAll(address(d.market), true);
+        for (uint256 i; i < 4; ++i) {
+            vm.startPrank(s);
+            products.approve(address(d.catalog), passport);
+            uint256 id = d.catalog
+                .createListing(ToKleanCatalogV2.Kind.Product, 1, 0.5 ether, 1, META, true, passport, false);
+            vm.stopPrank();
+            vm.startPrank(b);
+            d.market.confirmReceived(d.market.buy(id, 1, 0.5 ether));
+            vm.stopPrank();
+            d.market.withdraw(s, 1);
+            (s, b) = (b, s);
+        }
+        assertEq(products.ownerOf(passport), stranger);
+        assertEq(token.totalSupply(3), 0);
+    }
+
+    function _expectRejected(DeployCompraventa.Cfg memory c, string memory reason) internal {
+        vm.expectRevert(bytes(reason));
+        script.deploy(c, token, products, address(living));
+    }
+
+    /// @dev Auditoría H12.
     function test_RevertWhen_UnsafeConfiguration() public {
+        string memory same = "DeployCompraventa: admin, moderador y arbitro deben ser distintos";
         DeployCompraventa.Cfg memory c = _cfg();
         c.arbiter = merchantAdmin;
-        vm.expectRevert("DeployCompraventa: moderador y arbitro deben ser distintos");
-        script.deploy(c, token, products, address(living));
+        _expectRejected(c, same);
+        c = _cfg();
+        c.arbiter = admin;
+        _expectRejected(c, same);
+        c = _cfg();
+        c.merchantAdmin = admin;
+        _expectRejected(c, same);
         c = _cfg();
         c.admin = address(script);
-        vm.expectRevert("DeployCompraventa: el deployer no conserva roles");
-        script.deploy(c, token, products, address(living));
-        vm.chainId(137);
-        vm.expectRevert("DeployCompraventa: solo redes de prueba");
-        script.deploy(_cfg(), token, products, address(living));
+        _expectRejected(c, "DeployCompraventa: el deployer no conserva roles");
+        // Al convertirse a uint16, 65.736 pasaba a ser 200, y 65.536, 0
+        c = _cfg();
+        c.feeBps = 65_736;
+        _expectRejected(c, "DeployCompraventa: comision sobre 10 %");
+        c = _cfg();
+        c.porBps = 65_536;
+        _expectRejected(c, "DeployCompraventa: POR sobre 50 %");
+    }
+
+    function test_RevertWhen_ChainIsNotAllowed() public {
+        uint256[4] memory ids = [uint256(1), 100, 137, 59144];
+        for (uint256 i; i < ids.length; ++i) {
+            vm.chainId(ids[i]);
+            _expectRejected(_cfg(), "DeployCompraventa: solo Sepolia o red local");
+        }
+        vm.chainId(11155111);
+        _run();
     }
 }

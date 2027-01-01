@@ -40,6 +40,7 @@ Bytes de runtime: `ToKleanMarketplace` 9.858, `ProductNFT` 9.885, `ToKleanCatalo
    - El contrato no conoce estas reglas: el índice no muestra lo que no las cumple.
 4. **Declaración del vendedor.** Va en la metadata: el bien es suyo, no está prohibido, y vende como `occasional` o `business`. No cambia permisos ni orden de resultados, pero el comprador la ve. Hace falta porque la ley sí distingue (ver el enfoque legal). La transacción de la wallet la vincula al hash de la metadata.
 5. **Solo TKLN.** El script llama `setAcceptedPayment(2, false)` antes de ceder los roles. El constructor habilita REC por defecto.
+   - **Sin POR por defecto.** `MARKETPLACE_POR_BPS` vale 0 y el marketplace nuevo no recibe `MINTER_ROLE`: dos wallets del mismo dueño podían revenderse un pasaporte y emitir POR en cada vuelta, pagando sólo la comisión.
 6. **Entrega en mano o envío.** En mano, el vendedor marca la entrega al reunirse y el comprador confirma allí mismo. Ya lo permiten los contratos.
 7. **Referencias neutras en la cadena.** `markShipped` recibe `toklean:entrega/<pedido>` y `openDispute` recibe `toklean:disputa/<categoría>`. El detalle va al canal privado.
 8. **Reputación.** El promedio on-chain se puede inflar con dos wallets propias y solo cuesta gas y comisión. La web muestra cifras, no un puntaje único: contrapartes distintas, ventas, disputas perdidas y antigüedad. Cada par de wallets cuenta una vez y los pares recíprocos no suman. No hay recompensas por volumen.
@@ -55,9 +56,9 @@ La lista se publica con versión y fecha. Un filtro de términos deja la publica
 
 ## Decisions: intercambio P2P
 
-9. **Un contrato, sin comisión y solo para pruebas.** `P2PEscrow` maneja ofertas y operaciones. El constructor rechaza las mismas redes principales que el faucet. No hay función que envíe los TKLN a ToKlean ni a un tercero: solo al vendedor o al comprador de la operación.
+9. **Un contrato, sin comisión y solo para pruebas.** `P2PEscrow` maneja ofertas y operaciones. El constructor sólo admite Sepolia (11155111) y la red local (31337): una lista de prohibidas dejaba pasar otras redes principales. No hay función que envíe los TKLN a ToKlean ni a un tercero: solo al vendedor o al comprador de la operación.
 10. **Ofertas inmutables.** Para cambiar el precio se cierra la oferta y se crea otra. Nadie puede cambiar las condiciones mientras otro firma, y se ahorra código.
-11. **Precio en milésimas de peso por TKLN; monto en pesos enteros.** El que toma la oferta indica los pesos y el contrato calcula `tkln = clp * 1e21 / precioMilli`, redondeado hacia abajo.
+11. **Precio en milésimas de peso por TKLN; monto en pesos enteros.** El que toma la oferta indica los pesos y el contrato calcula `tkln = clp * 1e21 / precioMilli`, redondeado hacia abajo. También indica los TKLN que vio en pantalla (`expectedTkln`) y la toma revierte si no coinciden: una reorganización puede asignar el mismo id a otra oferta.
 
 ### Oferta
 
@@ -76,24 +77,29 @@ Campos: lado, precio, saldo restante, mínimo y máximo por operación, plazo de
 |---|---|---|---|
 | `AwaitingPayment` | Comprador | `markPaid(compromisoComprobante)` | `Paid` |
 | `AwaitingPayment` | Comprador | `cancelTrade` | `Cancelled`; los TKLN vuelven |
-| `AwaitingPayment`, plazo vencido | Cualquiera | `cancelExpired` | `Cancelled`; los TKLN vuelven |
+| `AwaitingPayment`, 30 min después del plazo | Cualquiera | `cancelExpired` | `Cancelled`; los TKLN vuelven |
 | `AwaitingPayment` o `Paid` | Vendedor | `release` | `Released`; los recibe el comprador |
 | `Paid` | Cualquiera de las partes | `openDispute` | `Disputed` |
 | `Paid` o `Disputed` | Comprador | `cancelTrade` (desiste) | `Cancelled`; los TKLN vuelven |
 | `Disputed` | Vendedor | `release` | `Released` |
-| `Disputed` | Árbitro | `resolve(pb al comprador, acta)` | `Resolved`; reparto entre las dos partes |
+| `Disputed`, desde las 48 horas | Árbitro | `resolve(pb al comprador, acta)` | `Resolved`; reparto entre las dos partes |
 | `Disputed`, más de 14 días | Árbitro de escalamiento | `resolve` | `Resolved` |
 
-- "Vuelven" significa al saldo de la oferta de venta si sigue abierta; en otro caso, al saldo retirable del vendedor.
+- "Vuelven" significa al saldo de la oferta de venta si sigue abierta; en otro caso, al saldo retirable del vendedor. En una oferta de compra abierta también se repone el monto buscado, para que tomarla y dejarla vencer no la agote.
 - Los cobros usan `claimable` y `withdraw`, como en el marketplace: una wallet que rechaza tokens no bloquea a la otra.
-- `markPaid` funciona después del plazo mientras nadie haya cancelado.
+- `markPaid` funciona después del plazo mientras nadie haya cancelado. Los 30 minutos de gracia protegen a quien pagó a tiempo y lo declara tarde; la web no los ofrece como plazo para pagar.
 
 12. **Ningún plazo entrega los TKLN por sí solo una vez declarado el pago.** El contrato no puede ver un banco. Liberar por tiempo premia al que miente y apaga al vendedor; devolver por tiempo premia al vendedor que cobró y calla.
     - *Costo aceptado:* si los dos árbitros no actúan y las partes no cooperan, los TKLN quedan retenidos. El escalamiento y los avisos lo mitigan. El reparto automático 50/50 se descartó porque asegura la mitad al estafador paciente.
     - Esto difiere del marketplace, donde el plazo favorece a quien depositó los TKLN.
-13. **Separación de funciones.** El árbitro no resuelve operaciones en las que es parte. `ARBITER_ROLE` y `ESCALATION_ROLE` son cuentas distintas; el contrato impide que una tenga ambos.
+13. **Separación de funciones.** El árbitro no resuelve operaciones en las que es parte. `ARBITER_ROLE` y `ESCALATION_ROLE` son cuentas distintas; el contrato impide que una tenga ambos. Al desplegar, el admin no puede ser ninguno de los dos.
+    - El primer fallo espera 48 horas desde la disputa, para que ambas partes aporten pruebas.
+    - Una cuenta nombrada después del despliegue espera 14 días antes de resolver (`rulesFrom`). Así el admin no decide una disputa nombrando a otra cuenta ni se salta el escalamiento cambiando roles. Si se pierde la clave del árbitro, el escalamiento cubre ese plazo.
+    - *Queda sin resolver:* un admin que nombre a su cuenta con 14 días de anticipación. Es visible en la cadena; con dinero real exige multisig y timelock.
 14. **Compromisos con sal.** La cadena guarda `keccak256(sal, datos)` de los datos de cobro y del comprobante. La web del comprador compara lo descifrado con el compromiso, así que **un backend comprometido no puede cambiar la cuenta de destino sin que se note**. Un hash sin sal se podría adivinar, porque un RUT y una cuenta tienen pocas combinaciones.
-15. **Límites iniciales** (decisiones de diseño, sin respaldo estadístico): 200.000 CLP simulados por operación y 3 operaciones sin pagar por comprador, ambos en el contrato y ajustables por `PARAMETERS_ROLE`. Los límites por wallet se eluden con más wallets: reducen el daño, no lo impiden.
+15. **Límites iniciales** (decisiones de diseño, sin respaldo estadístico): 200.000 CLP simulados por operación y 5 operaciones sin terminar por comprador, ambos en el contrato y ajustables por `PARAMETERS_ROLE`. Los límites por wallet se eluden con más wallets: reducen el daño, no lo impiden.
+    - El cupo se libera sólo cuando la operación termina. Si `markPaid` lo liberara, una wallet podría declarar pagos falsos y retener ofertas enteras.
+    - Se sube de 3 a 5 porque ahora también cuentan las operaciones pagadas y en disputa: con 3, un comprador honesto quedaría bloqueado por vendedores lentos. Una wallet puede retener hasta 1.000.000 de CLP simulados, hasta que el árbitro falle.
 16. **Pausa.** Bloquea crear y tomar ofertas. Nunca bloquea pagar, liberar, cancelar, disputar, resolver, cerrar ni retirar. La pausa del propio token sí detiene los retiros.
 17. **Tamaño.** Objetivo: hasta 9.000 bytes y 15.100.000 de gas (10 % de margen). Si no cabe, `contratos` lo informa y se separa en ofertas y escrow antes de seguir; no se recorta una garantía en silencio.
 18. **Invariante.** `saldo TKLN del contrato = saldos de ofertas de venta + operaciones abiertas + claimable`.
@@ -114,7 +120,7 @@ Los usuarios **no escriben datos bancarios**. El sistema genera un titular y una
 | Vendedor que niega haber cobrado | Disputa con pruebas; historial de disputas perdidas; suspensión | El árbitro decide con prueba documental |
 | Comprobante reutilizado | El backend rechaza un número de operación ya usado | No cubre comprobantes presentados fuera de ToKlean |
 | Reputación inflada o wallet comprada | Contrapartes distintas, pares recíprocos fuera, antigüedad visible, sin premios por volumen | Redes grandes de wallets |
-| Bloqueo por tomar y no pagar | Tope de operaciones, plazo corto, tasa de expiración visible | Muchas wallets |
+| Bloqueo por tomar y no pagar, o por declarar pagos falsos | Tope de operaciones sin terminar, plazo corto, disputa desde el primer momento, tasa de expiración visible | Muchas wallets; el vendedor espera al menos 48 horas el fallo |
 
 Triangulación, suplantación y reversa son patrones conocidos del oficio; no se cita una estadística porque no se verificó ninguna.
 
@@ -196,7 +202,7 @@ Conclusión: "suelen estar exentas" es una simplificación. Una venta ocasional 
 3. Terminar los pedidos. Cada vendedor cierra sus publicaciones y recupera su pasaporte; nadie puede hacerlo por él.
 4. Desplegar `OpenSellerRegistry`, `ToKleanCatalogV2`, `ToKleanMarketplace`, `ProductImpact` y `ProductNFT`; cablear, dejar solo TKLN y ceder roles.
 5. Actualizar direcciones, ABIs, índice y web. Publicaciones, pedidos y reputación **no migran**.
-6. Mantener la lectura y el reclamo de los NFT y QR de la V1: sus filas de bóveda están ligadas al contrato anterior. Conceder los permisos de emisión al marketplace nuevo y retirarlos al anterior cuando no queden pedidos.
+6. Mantener la lectura y el reclamo de los NFT y QR de la V1: sus filas de bóveda están ligadas al contrato anterior. No conceder `MINTER_ROLE` al marketplace nuevo (POR en 0) y retirarlo al anterior cuando no queden pedidos.
 
 **Fase 2:** `P2PEscrow` es independiente. No recibe ningún rol sobre el token.
 
@@ -209,7 +215,8 @@ Conclusión: "suelen estar exentas" es una simplificación. Una venta ocasional 
 4. Usar solo cuentas bancarias ficticias generadas. *Recomendado: sí.*
 5. Comisión: 2 % en la compraventa y 0 en el P2P. *Recomendado.*
 6. Quiénes serán árbitro y árbitro de escalamiento, en cuentas distintas.
-7. N2 de `redespliegue-contratos-v2` (entrega directa de una unidad registrada): debe resolverse antes, porque el catálogo se despliega una sola vez.
+7. **Árbitro que juzga su propio pedido en el marketplace (H6 de la auditoría).** `ToKleanMarketplace.resolveDispute` no comprueba que el árbitro no sea el comprador ni el vendedor: puede comprar, disputar y fallar a su favor. `P2PEscrow` sí lo impide. Opciones: (a) corregir `ToKleanMarketplace` antes del redespliegue, lo que cambia su código y obliga a medir de nuevo (hoy tiene 3 % de margen de gas) y a auditarlo; (b) aceptarlo en el prototipo, con una cuenta de árbitro que no compre ni venda y una alerta en el índice. El contrato **no se ha modificado**.
+8. N2 de `redespliegue-contratos-v2` (entrega directa de una unidad registrada): debe resolverse antes, porque el catálogo se despliega una sola vez.
 
 ## Risks / Trade-offs
 - **Encuadre Fintec del P2P con dinero real**: es el riesgo mayor. El escrow sin pesos no lo elimina.

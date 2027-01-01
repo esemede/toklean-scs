@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {Script, console2} from "forge-std/Script.sol";
 import {VmSafe} from "forge-std/Vm.sol";
 import {ToKleanToken} from "../src/token/ToKleanToken.sol";
@@ -16,19 +17,19 @@ import {ToKleanCatalogV2} from "../src/v2/ToKleanCatalogV2.sol";
 /// @notice Fase 1 de la compraventa (openspec/changes/compraventa-p2p-tkln): registro abierto, catálogo V2, marketplace,
 ///         `ProductImpact` y `ProductNFT`, sobre el token y los pasaportes ya desplegados. Deja TKLN como único pago.
 /// @dev Requiere aprobación explícita del usuario antes de usarlo en una red pública, y haber pausado y cerrado la V1
-///      según `design.md`. Rechaza redes principales. Lee deployments/<chainId>.json y agrega claves nuevas; las de la V1
+///      según `design.md`. Sólo admite Sepolia y la red local. Lee deployments/<chainId>.json y agrega claves nuevas; las de la V1
 ///      no se tocan, porque sus NFT y QR se siguen leyendo.
 ///
 ///      Variables (todas obligatorias salvo las tres últimas):
 ///        PRIVATE_KEY              deployer; termina sin ningún rol
 ///        ADMIN_ADDRESS            dueño de los contratos, distinto del deployer
-///        MERCHANT_ADMIN_ADDRESS   modera y suspende wallets
-///        ARBITER_ADDRESS          resuelve disputas, distinto del moderador
+///        MERCHANT_ADMIN_ADDRESS   modera y suspende wallets, distinto del admin
+///        ARBITER_ADDRESS          resuelve disputas, distinto del admin y del moderador
 ///        TREASURY_ADDRESS         recibe las comisiones (por defecto ADMIN_ADDRESS)
 ///        MARKETPLACE_FEE_BPS      200 = 2 %
-///        MARKETPLACE_POR_BPS      1000 = 10 % del pago
+///        MARKETPLACE_POR_BPS      0 por defecto: no se emite POR ni se concede `MINTER_ROLE`. Con POR, dos wallets del
+///                                 mismo dueño pueden revenderse un pasaporte y emitir POR en cada vuelta.
 ///
-///      Después, el admin del token debe conceder `MINTER_ROLE` al marketplace nuevo (POR) si el deployer no puede.
 ///      El catálogo y el marketplace rozan el tope de gas de Sepolia: mide con `eth_estimateGas` antes de transmitir.
 contract DeployCompraventa is Script {
     struct Cfg {
@@ -36,8 +37,8 @@ contract DeployCompraventa is Script {
         address merchantAdmin;
         address arbiter;
         address treasury;
-        uint16 feeBps;
-        uint16 porBps;
+        uint256 feeBps; // sin truncar: `_deploy` valida el rango antes de convertir
+        uint256 porBps;
     }
 
     struct Deployed {
@@ -57,8 +58,8 @@ contract DeployCompraventa is Script {
             merchantAdmin: vm.envAddress("MERCHANT_ADMIN_ADDRESS"),
             arbiter: vm.envAddress("ARBITER_ADDRESS"),
             treasury: vm.envOr("TREASURY_ADDRESS", admin),
-            feeBps: uint16(vm.envOr("MARKETPLACE_FEE_BPS", uint256(200))),
-            porBps: uint16(vm.envOr("MARKETPLACE_POR_BPS", uint256(1000)))
+            feeBps: vm.envOr("MARKETPLACE_FEE_BPS", uint256(200)),
+            porBps: vm.envOr("MARKETPLACE_POR_BPS", uint256(0))
         });
 
         string memory path = string.concat("deployments/", vm.toString(block.chainid), ".json");
@@ -89,7 +90,7 @@ contract DeployCompraventa is Script {
         console2.log("ToKleanMarketplace ", address(d.market));
         console2.log("ProductImpact      ", address(d.impact));
         console2.log("ProductNFT         ", address(d.nft));
-        if (!token.hasRole(token.MINTER_ROLE(), address(d.market))) {
+        if (c.porBps != 0 && !token.hasRole(token.MINTER_ROLE(), address(d.market))) {
             console2.log("PENDIENTE: el admin del token debe conceder MINTER_ROLE al marketplace (POR)");
         }
     }
@@ -102,27 +103,37 @@ contract DeployCompraventa is Script {
         CircularProductNFT products,
         address living
     ) internal returns (Deployed memory d) {
-        uint256 id = block.chainid;
         require(
-            id != 1 && id != 10 && id != 56 && id != 137 && id != 8453 && id != 42161 && id != 43114,
-            "DeployCompraventa: solo redes de prueba"
+            block.chainid == 11155111 || block.chainid == 31337, "DeployCompraventa: solo Sepolia o red local"
         );
         require(
-            c.admin != address(0) && c.merchantAdmin != address(0) && c.arbiter != address(0),
+            c.admin != address(0) && c.merchantAdmin != address(0) && c.arbiter != address(0)
+                && c.treasury != address(0),
             "DeployCompraventa: falta una cuenta"
         );
         require(
             c.admin != deployer && c.merchantAdmin != deployer && c.arbiter != deployer,
             "DeployCompraventa: el deployer no conserva roles"
         );
-        require(c.merchantAdmin != c.arbiter, "DeployCompraventa: moderador y arbitro deben ser distintos");
+        require(
+            c.merchantAdmin != c.arbiter && c.admin != c.arbiter && c.admin != c.merchantAdmin,
+            "DeployCompraventa: admin, moderador y arbitro deben ser distintos"
+        );
+        require(c.feeBps <= 1000, "DeployCompraventa: comision sobre 10 %");
+        require(c.porBps <= 5000, "DeployCompraventa: POR sobre 50 %");
 
         d.registry = new OpenSellerRegistry(deployer);
         // Catálogo y marketplace se usan sin cambiar su código: sólo consultan al registro por su interfaz.
         ToKleanMerchantRegistry registry = ToKleanMerchantRegistry(address(d.registry));
         d.catalog = new ToKleanCatalogV2(products, registry, deployer);
         d.market = new ToKleanMarketplace(
-            token, ToKleanCatalog(address(d.catalog)), registry, deployer, c.treasury, c.feeBps, c.porBps
+            token,
+            ToKleanCatalog(address(d.catalog)),
+            registry,
+            deployer,
+            c.treasury,
+            uint16(c.feeBps),
+            uint16(c.porBps)
         );
         d.impact = new ProductImpact(
             d.market, vm.computeCreateAddress(deployer, vm.getNonce(deployer) + 1), c.admin
@@ -133,11 +144,54 @@ contract DeployCompraventa is Script {
         if (living != address(0)) d.catalog.setLiving(living);
         d.catalog.setAcceptedPayment(2, false); // el constructor habilita REC: sólo se paga en TKLN (id 1)
         d.registry.grantRole(d.registry.MARKETPLACE_ROLE(), address(d.market));
-        if (token.hasRole(token.DEFAULT_ADMIN_ROLE(), deployer)) {
+        if (c.porBps != 0 && token.hasRole(token.DEFAULT_ADMIN_ROLE(), deployer)) {
             token.grantRole(token.MINTER_ROLE(), address(d.market));
         }
 
         _handOver(d, c, deployer);
+        _verify(d, c, deployer, token);
+    }
+
+    /// @dev Comprueba el estado final: si algo no cuadra, la simulación revierte y no se transmite nada.
+    function _verify(Deployed memory d, Cfg memory c, address deployer, ToKleanToken token) private view {
+        bytes32 moderator = d.registry.MERCHANT_ADMIN_ROLE();
+        bytes32 arbiter = d.market.ARBITER_ROLE();
+        bytes32 params = d.market.PARAMETERS_ROLE();
+        bytes32 pauser = d.catalog.PAUSER_ROLE();
+        address[5] memory all =
+            [address(d.registry), address(d.catalog), address(d.market), address(d.impact), address(d.nft)];
+        bytes32[5] memory roles = [bytes32(0), moderator, arbiter, params, pauser];
+        for (uint256 i; i < all.length; ++i) {
+            require(IAccessControl(all[i]).hasRole(0, c.admin), "DeployCompraventa: admin sin control");
+            for (uint256 j; j < roles.length; ++j) {
+                require(
+                    !IAccessControl(all[i]).hasRole(roles[j], deployer), "DeployCompraventa: deployer con rol"
+                );
+            }
+        }
+        require(
+            d.registry.hasRole(moderator, c.merchantAdmin) && !d.registry.hasRole(moderator, c.admin)
+                && d.registry.hasRole(d.registry.MARKETPLACE_ROLE(), address(d.market)),
+            "DeployCompraventa: roles del registro"
+        );
+        require(
+            d.market.hasRole(arbiter, c.arbiter) && !d.market.hasRole(arbiter, c.admin)
+                && d.market.hasRole(params, c.admin),
+            "DeployCompraventa: roles del marketplace"
+        );
+        require(
+            d.catalog.hasRole(pauser, c.admin) && d.catalog.hasRole(params, c.admin)
+                && d.nft.hasRole(pauser, c.admin),
+            "DeployCompraventa: roles de pausa y parametros"
+        );
+        require(
+            d.catalog.acceptedPayment(1) && !d.catalog.acceptedPayment(2) && !d.catalog.acceptedPayment(3),
+            "DeployCompraventa: medios de pago"
+        );
+        require(
+            c.porBps != 0 || !token.hasRole(token.MINTER_ROLE(), address(d.market)),
+            "DeployCompraventa: marketplace con MINTER_ROLE"
+        );
     }
 
     function _handOver(Deployed memory d, Cfg memory c, address deployer) private {

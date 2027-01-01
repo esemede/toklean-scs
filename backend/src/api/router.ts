@@ -15,6 +15,17 @@ import { PAYMENT_SYMBOLS } from '../types.ts';
 import { toListingDto, toOrderDto, toSellerDto } from './dto.ts';
 import { ApiError, corsHeaders, errorResponse, json, readBody } from './http.ts';
 import { privateRoutes, type PrivateOptions } from './private.ts';
+import { signedRequests } from './signed.ts';
+import { channelRoutes } from '../channel/routes.ts';
+import type { ChannelStore } from '../channel/store.ts';
+import type { TradeCipher } from '../channel/crypto.ts';
+import { admission, moderationOf, publicState, sellerReputation, type ModerationState } from '../compraventa/catalog.ts';
+import type { TradeChain } from '../compraventa/chain.ts';
+import { moderationState, type ModerationStore } from '../compraventa/moderation-store.ts';
+import { moderationRoutes } from '../compraventa/routes.ts';
+import type { P2PIndexer } from '../p2p/indexer.ts';
+import { p2pRoutes } from '../p2p/routes.ts';
+import { RULES_VERSION } from '../metadata/schema.ts';
 import { listingsQuery, ordersQuery, searchListings } from './query.ts';
 import { MAX_MEDIA_BYTES, MAX_METADATA_BYTES, MEDIA_TYPES, uploadMedia, uploadMetadata, type UploadDeps } from './upload.ts';
 
@@ -41,6 +52,19 @@ export interface ApiDeps {
   /** Mapa de reciclaje. Sin él, `/v1/map/*` responde 404. */
   map?: MapService;
   now?: () => number;
+  /**
+   * Compraventa activa: `deployment`, `indexer` y `chain` son los de los contratos nuevos. `legacy` es la V1, cuyos QR
+   * siguen reclamándose (bóveda sin `?contract=`, con `private.chain` leyendo la V1).
+   */
+  compraventa?: {
+    legacy: Deployment;
+    moderation: ModerationStore;
+    /** Lecturas de la bóveda sobre los contratos nuevos. */
+    vaultChain: PrivateOptions['chain'];
+  };
+  p2p?: P2PIndexer;
+  /** Canal privado y banco simulado (requiere `compraventa` o `p2p`). */
+  channel?: { chain: TradeChain; store: ChannelStore; cipher: TradeCipher | null };
 }
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -91,9 +115,40 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
     now,
   };
 
-  const extra = deps.private
-    ? privateRoutes({ ...deps.private, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: deps.deployment.ProductNFT, catalog: deps.deployment.ToKleanCatalog, hidden, now })
+  const cv = deps.compraventa;
+  upload.compraventa = !!cv;
+  const vaultRoutes = (options: PrivateOptions, d: Deployment) =>
+    privateRoutes({ ...options, indexer: deps.indexer, policy: deps.policy, chainId: deps.deployment.chainId, productNft: d.ProductNFT, catalog: deps.deployment.ToKleanCatalog, hidden, now });
+  const extra = deps.private ? vaultRoutes(deps.private, cv ? cv.legacy : deps.deployment) : undefined;
+  const extraNew = deps.private && cv ? vaultRoutes({ ...deps.private, chain: cv.vaultChain }, deps.deployment) : undefined;
+
+  const chainId = deps.deployment.chainId;
+  const ordersScope = cv ? { chainId, contract: deps.deployment.ToKleanMarketplace.toLowerCase() } : undefined;
+  const p2pAddress = deps.deployment.P2PEscrow?.toLowerCase();
+  const tradesScope = deps.p2p && p2pAddress ? { chainId, contract: p2pAddress } : undefined;
+  const listingsScope = { chainId, contract: deps.deployment.ToKleanCatalog?.toLowerCase() ?? '' };
+  const channel = deps.channel;
+  const authorize = channel
+    ? signedRequests({
+        chainId,
+        now,
+        useNonce: (id, expires, t) => channel.store.useNonce(id, expires, t),
+        verifySignature: (a, m, s) => channel.chain.verifySignature(a, m, s),
+      })
     : undefined;
+  const moderation = cv && channel && authorize ? moderationRoutes({ indexer: deps.indexer, chain: channel.chain, store: cv.moderation, scope: listingsScope, authorize, now }) : undefined;
+  const privateData = channel && authorize ? channelRoutes({ ...channel, orders: ordersScope, trades: tradesScope, authorize, now }) : undefined;
+  const p2p =
+    deps.p2p && p2pAddress
+      ? p2pRoutes({ indexer: deps.p2p, contract: p2pAddress, hidden, now, suspended: (a) => !!cv && deps.indexer.state.merchants[a.toLowerCase()]?.status === 'suspended' })
+      : undefined;
+
+  const loadModeration = () => moderationState(cv!.moderation, listingsScope);
+  /** Publicación con los campos de la compraventa (admisión y moderación). */
+  const listingDto = (l: IndexState['listings'][string], m: ModerationState | undefined) => ({
+    ...toListingDto(l, deps.indexer.state, deps.policy),
+    ...(m ? { admission: admission(l), moderation: moderationOf(l, m) } : {}),
+  });
 
   async function route(req: Request, url: URL, ctx?: RequestContext): Promise<Response> {
     const { state } = deps.indexer;
@@ -114,13 +169,26 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
         listings: Object.keys(state.listings).length,
         orders: Object.keys(state.orders).length,
         merchants: Object.keys(state.merchants).length,
+        ...(deps.p2p ? { p2p: { ready: deps.p2p.ready, lastBlock: deps.p2p.state.lastBlock } } : {}),
       });
     }
 
     if (method === 'GET' && path === '/v1/config') {
+      const features = extra?.features ?? { vault: false, reviews: false };
       return json(
         {
           chainId: deps.deployment.chainId,
+          ...(cv
+            ? {
+                legacy: {
+                  registry: cv.legacy.ToKleanMerchantRegistry,
+                  catalog: cv.legacy.ToKleanCatalog,
+                  marketplace: cv.legacy.ToKleanMarketplace,
+                  ...(cv.legacy.ProductNFT ? { productNFT: cv.legacy.ProductNFT } : {}),
+                },
+                compraventa: { schema: 'toklean.listing/2', rulesVersion: RULES_VERSION },
+              }
+            : {}),
           contracts: {
             token: deps.deployment.ToKleanToken,
             products: deps.deployment.CircularProductNFT,
@@ -128,13 +196,15 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
             catalog: deps.deployment.ToKleanCatalog,
             marketplace: deps.deployment.ToKleanMarketplace,
             ...(deps.deployment.ProductNFT ? { productNFT: deps.deployment.ProductNFT } : {}),
+            ...(cv && deps.deployment.ProductImpact ? { productImpact: deps.deployment.ProductImpact } : {}),
+            ...(p2p ? { p2p: deps.deployment.P2PEscrow } : {}),
             ...(deps.community ? { ruleBook: deps.community.deps.addresses.ruleBook, impactLedger: deps.community.deps.addresses.impactLedger } : {}),
           },
           ...(deps.community?.deps.startBlock !== undefined ? { communityStartBlock: deps.community.deps.startBlock } : {}),
           paymentTokens: PAYMENT_SYMBOLS,
           categories: CATEGORIES,
           energySources: ENERGY_SOURCES,
-          features: extra?.features ?? { vault: false, reviews: false },
+          features: cv || p2p ? { ...features, compraventa: !!cv, p2p: !!p2p, privateChannel: !!channel?.cipher } : features,
           uploads: { maxMediaBytes: MAX_MEDIA_BYTES, mediaTypes: MEDIA_TYPES, maxMetadataBytes: MAX_METADATA_BYTES, durable: deps.store.durable },
         },
         {},
@@ -143,7 +213,22 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
     }
 
     if (extra && (path.startsWith('/v1/vault/') || path === '/v1/reviews' || path.startsWith('/v1/reviews/'))) {
-      const res = await extra.handle(req, path, params);
+      // Bóveda: sin `contract` es la V1. Revisiones: siempre el catálogo activo.
+      const wantsNew = !path.startsWith('/v1/vault/') || (!!params.contract && params.contract.toLowerCase() === deps.deployment.ProductNFT?.toLowerCase());
+      const res = await ((wantsNew && extraNew) || extra).handle(req, path, params);
+      if (res) return res;
+    }
+
+    if (moderation) {
+      const res = await moderation(req, path, params);
+      if (res) return res;
+    }
+    if (privateData) {
+      const res = await privateData(req, path);
+      if (res) return res;
+    }
+    if (p2p) {
+      const res = p2p(req, path, params);
       if (res) return res;
     }
 
@@ -227,14 +312,29 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
 
     if (method === 'GET' && path === '/v1/listings') {
       const q = listingsQuery.parse(params);
-      return json(searchListings(visible(state), q, deps.policy), {}, cache);
+      if (!cv) return json(searchListings(visible(state), q, deps.policy), {}, cache);
+      const m = await loadModeration();
+      const page = searchListings(publicState(visible(state), m), q, deps.policy);
+      return json({ ...page, items: page.items.map((i) => ({ ...i, admission: admission(state.listings[i.id]!), moderation: moderationOf(state.listings[i.id]!, m) })) }, {}, cache);
     }
 
     const listingId = /^\/v1\/listings\/(\d{1,9})$/.exec(path);
     if (method === 'GET' && listingId) {
       const l = state.listings[Number(listingId[1])];
       if (!l) throw new ApiError(404, 'not_found', 'Publicación inexistente');
-      return json(toListingDto(l, state, deps.policy), {}, cache);
+      return json(listingDto(l, cv ? await loadModeration() : undefined), {}, cache);
+    }
+
+    const seller = /^\/v1\/sellers\/(0x[0-9a-fA-F]{40})\/(listings|reputation)$/.exec(path);
+    if (cv && method === 'GET' && seller) {
+      const addr = seller[1]!;
+      if (seller[2] === 'reputation') return json(sellerReputation(state, addr, hidden), {}, cache);
+      const m = await loadModeration();
+      const items = Object.values(state.listings)
+        .filter((l) => l.seller.toLowerCase() === addr.toLowerCase())
+        .sort((a, b) => b.id - a.id)
+        .map((l) => listingDto(l, m));
+      return json({ items }, {}, cache);
     }
 
     if (method === 'GET' && path === '/v1/merchants') {
@@ -252,7 +352,7 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
       const m = state.merchants[addr.toLowerCase()];
       if (!m) throw new ApiError(404, 'not_found', 'Comercio inexistente');
       const listings = Object.values(state.listings).filter((l) => l.seller.toLowerCase() === addr.toLowerCase() && l.status !== 'closed');
-      return json({ ...toSellerDto(addr, m, deps.policy), description: m.profile?.description ?? null, website: m.profile?.website ?? null, tagline: m.profile?.tagline ?? null, bannerUrl: m.profile?.banner ? (resolveUri(m.profile.banner, deps.policy)?.url ?? null) : null, links: m.profile?.links ?? [], shippingPolicy: m.profile?.shippingPolicy ?? null, returnPolicy: m.profile?.returnPolicy ?? null, since: m.since, listings: listings.length }, {}, cache);
+      return json({ ...toSellerDto(addr, m, deps.policy), description: m.profile?.description ?? null, website: m.profile?.website ?? null, tagline: m.profile?.tagline ?? null, bannerUrl: m.profile?.banner ? (resolveUri(m.profile.banner, deps.policy)?.url ?? null) : null, links: m.profile?.links ?? [], shippingPolicy: m.profile?.shippingPolicy ?? null, returnPolicy: m.profile?.returnPolicy ?? null, since: m.since, listings: listings.length, ...(cv ? { reputation: sellerReputation(state, addr, hidden) } : {}) }, {}, cache);
     }
 
     if (method === 'GET' && path === '/v1/orders') {
@@ -315,7 +415,7 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
     // Indexa ya mismo (la app lo llama justo después de una transacción). Las llamadas concurrentes comparten una
     // sola sincronización (ver Indexer.sync), así que no hace falta limitarlas aquí.
     if (method === 'POST' && path === '/v1/sync') {
-      const r = await deps.indexer.sync();
+      const [r] = await Promise.all([deps.indexer.sync(), deps.p2p?.sync()]);
       return json({ ok: true, lastBlock: r.to, head: r.head });
     }
 

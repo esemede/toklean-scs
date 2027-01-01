@@ -62,7 +62,7 @@ abstract contract P2PBase is Test {
     function _trade() internal returns (uint256 offerId, uint256 tradeId) {
         offerId = _sell(100 ether);
         vm.prank(buyer);
-        tradeId = p2p.takeOffer(offerId, 30_000, 0);
+        tradeId = p2p.takeOffer(offerId, 30_000, 30_000 * 1e15, 0);
     }
 
     function _paid() internal returns (uint256 offerId, uint256 tradeId) {
@@ -75,6 +75,12 @@ abstract contract P2PBase is Test {
         (offerId, tradeId) = _paid();
         vm.prank(seller);
         p2p.openDispute(tradeId);
+    }
+
+    /// @dev Disputa en la que el árbitro ya puede fallar.
+    function _ripe() internal returns (uint256 offerId, uint256 tradeId) {
+        (offerId, tradeId) = _disputed();
+        skip(48 hours);
     }
 
     function _assertStatus(uint256 tradeId, P2PEscrow.TradeStatus expected) internal view {
@@ -106,7 +112,7 @@ contract HostileWallet {
     }
 
     function take(uint256 id, uint64 clp) external returns (uint256) {
-        return p2p.takeOffer(id, clp, 0);
+        return p2p.takeOffer(id, clp, uint256(clp) * 1e15, 0);
     }
 
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external returns (bytes4) {
@@ -115,7 +121,7 @@ contract HostileWallet {
         catch {
             ++blocked;
         }
-        try p2p.takeOffer(offerId, 1_000, 0) {}
+        try p2p.takeOffer(offerId, 1_000, 1_000 * 1e15, 0) {}
         catch {
             ++blocked;
         }
@@ -126,13 +132,20 @@ contract HostileWallet {
 contract P2PEscrowTest is P2PBase {
     // ------------------------------------------------------------------ despliegue
 
-    function test_RevertWhen_Mainnet() public {
-        uint256[7] memory ids = [uint256(1), 10, 56, 137, 8453, 42161, 43114];
+    /// @dev Auditoría H11: lista de permitidas; una red principal nueva queda fuera sin tocar el código.
+    function test_OnlySepoliaAndLocalAreAllowed() public {
+        uint256[14] memory ids =
+            [uint256(1), 10, 56, 137, 8453, 42161, 43114, 100, 324, 42220, 59144, 534352, 130, 146];
+        ISellerStatus r = ISellerStatus(address(registry));
         for (uint256 i; i < ids.length; ++i) {
             vm.chainId(ids[i]);
             vm.expectRevert(abi.encodeWithSelector(P2PEscrow.MainnetNotAllowed.selector, ids[i]));
-            new P2PEscrow(token, ISellerStatus(address(registry)), admin, arbiter, escalation);
+            new P2PEscrow(token, r, admin, arbiter, escalation);
         }
+        vm.chainId(11155111);
+        new P2PEscrow(token, r, admin, arbiter, escalation);
+        vm.chainId(31337);
+        new P2PEscrow(token, r, admin, arbiter, escalation);
     }
 
     function test_RevertWhen_InvalidConstructor() public {
@@ -149,6 +162,10 @@ contract P2PEscrowTest is P2PBase {
         new P2PEscrow(token, r, admin, arbiter, address(0));
         vm.expectRevert(P2PEscrow.RoleConflict.selector);
         new P2PEscrow(token, r, admin, arbiter, arbiter);
+        vm.expectRevert(P2PEscrow.RoleConflict.selector);
+        new P2PEscrow(token, r, admin, admin, escalation);
+        vm.expectRevert(P2PEscrow.RoleConflict.selector);
+        new P2PEscrow(token, r, admin, arbiter, admin);
     }
 
     /// @dev Límite del diseño: 9.000 bytes de runtime (en Sepolia, 8.902 B costaron 14,9 M de gas de 16,78 M).
@@ -181,20 +198,20 @@ contract P2PEscrowTest is P2PBase {
         uint256 id = _buyOffer(100 ether);
         assertEq(_held(), 0);
         vm.prank(seller);
-        uint256 tradeId = p2p.takeOffer(id, 30_000, PAYOUT);
+        uint256 tradeId = p2p.takeOffer(id, 30_000, 30_000 * 1e15, PAYOUT);
         assertEq(_held(), 30 ether);
         P2PEscrow.Trade memory t = p2p.getTrade(tradeId);
         assertEq(t.buyer, buyer);
         assertEq(t.seller, seller);
         assertEq(t.payoutCommitment, PAYOUT);
         assertEq(p2p.getOffer(id).remaining, 70 ether);
-        assertEq(p2p.unpaidTrades(buyer), 1);
+        assertEq(p2p.openTrades(buyer), 1);
 
-        // Cancelar devuelve los TKLN a quien los puso, no a la oferta de compra
+        // Cancelar devuelve los TKLN a quien los puso y el monto vuelve a estar disponible
         vm.prank(buyer);
         p2p.cancelTrade(tradeId);
         assertEq(p2p.claimable(seller), 30 ether);
-        assertEq(p2p.getOffer(id).remaining, 70 ether);
+        assertEq(p2p.getOffer(id).remaining, 100 ether);
         // ... y cerrarla no acredita nada
         vm.prank(buyer);
         p2p.closeOffer(id);
@@ -241,10 +258,10 @@ contract P2PEscrowTest is P2PBase {
         uint256 buyId = _buyOffer(100 ether);
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.InvalidCommitment.selector);
-        p2p.takeOffer(sellId, 1_000, PAYOUT);
+        p2p.takeOffer(sellId, 1_000, 1_000 * 1e15, PAYOUT);
         vm.prank(seller);
         vm.expectRevert(P2PEscrow.InvalidCommitment.selector);
-        p2p.takeOffer(buyId, 1_000, 0);
+        p2p.takeOffer(buyId, 1_000, 1_000 * 1e15, 0);
     }
 
     function test_RevertWhen_SellingWithoutBalance() public {
@@ -261,7 +278,7 @@ contract P2PEscrowTest is P2PBase {
         vm.prank(stranger);
         vm.expectEmit(address(p2p));
         emit P2PEscrow.TradeOpened(2, id, stranger, seller, 20 ether);
-        uint256 second = p2p.takeOffer(id, 20_000, 0);
+        uint256 second = p2p.takeOffer(id, 20_000, 20_000 * 1e15, 0);
         assertEq(p2p.getTrade(first).tkln, 30 ether);
         P2PEscrow.Trade memory t = p2p.getTrade(second);
         assertEq(t.tkln, 20 ether);
@@ -278,10 +295,10 @@ contract P2PEscrowTest is P2PBase {
         uint256 id = _sell(100 ether);
         vm.startPrank(buyer);
         vm.expectRevert(P2PEscrow.InsufficientOffer.selector);
-        p2p.takeOffer(id, 100_001, 0);
-        p2p.takeOffer(id, 100_000, 0);
+        p2p.takeOffer(id, 100_001, 100_001 * 1e15, 0);
+        p2p.takeOffer(id, 100_000, 100_000 * 1e15, 0);
         vm.expectRevert(P2PEscrow.InsufficientOffer.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
     }
 
     /// @dev Con un precio de 0,001 pesos el monto no cabe en uint128: debe revertir, no truncarse.
@@ -292,7 +309,7 @@ contract P2PEscrowTest is P2PBase {
         uint256 id = p2p.createOffer(P2PEscrow.Side.Sell, 1 ether, 1, 1, type(uint64).max, WINDOW, PAYOUT);
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.InsufficientOffer.selector);
-        p2p.takeOffer(id, type(uint64).max, 0);
+        p2p.takeOffer(id, type(uint64).max, uint256(type(uint64).max) * 1e21, 0);
     }
 
     function test_RevertWhen_PriceRoundsToZeroTkln() public {
@@ -301,16 +318,29 @@ contract P2PEscrowTest is P2PBase {
             p2p.createOffer(P2PEscrow.Side.Sell, 1 ether, type(uint96).max, 1, 200_000, WINDOW, PAYOUT);
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.ZeroAmount.selector);
-        p2p.takeOffer(id, 1, 0);
+        p2p.takeOffer(id, 1, 0, 0);
+    }
+
+    /// @dev Auditoría H5: tras una reorganización el mismo id puede ser otra oferta, con un precio 1.000 veces peor.
+    function test_RevertWhen_AmountIsNotTheExpected() public {
+        vm.prank(buyer);
+        uint256 id = p2p.createOffer(P2PEscrow.Side.Buy, 1_000 ether, PRICE / 1_000, 1, 200_000, WINDOW, 0);
+        vm.startPrank(seller);
+        vm.expectRevert(P2PEscrow.UnexpectedAmount.selector);
+        p2p.takeOffer(id, 1_000, 1 ether, PAYOUT);
+        vm.expectRevert(P2PEscrow.UnexpectedAmount.selector);
+        p2p.takeOffer(id, 1_000, 1_000 ether + 1, PAYOUT);
+        assertEq(_held(), 0);
+        p2p.takeOffer(id, 1_000, 1_000 ether, PAYOUT);
     }
 
     function test_RevertWhen_SelfTradeOrUnknownOffer() public {
         uint256 id = _sell(100 ether);
         vm.prank(seller);
         vm.expectRevert(P2PEscrow.SelfTrade.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
         vm.expectRevert(P2PEscrow.UnknownOffer.selector);
-        p2p.takeOffer(0, 1_000, 0);
+        p2p.takeOffer(0, 1_000, 1_000 * 1e15, 0);
         vm.expectRevert(P2PEscrow.UnknownOffer.selector);
         p2p.getOffer(2);
         vm.expectRevert(P2PEscrow.UnknownTrade.selector);
@@ -321,10 +351,10 @@ contract P2PEscrowTest is P2PBase {
         uint256 id = _sell(1_000 ether);
         vm.startPrank(buyer);
         vm.expectRevert(P2PEscrow.InvalidLimits.selector);
-        p2p.takeOffer(id, 999, 0);
+        p2p.takeOffer(id, 999, 999 * 1e15, 0);
         vm.expectRevert(P2PEscrow.InvalidLimits.selector);
-        p2p.takeOffer(id, 200_001, 0);
-        p2p.takeOffer(id, 200_000, 0);
+        p2p.takeOffer(id, 200_001, 200_001 * 1e15, 0);
+        p2p.takeOffer(id, 200_000, 200_000 * 1e15, 0);
     }
 
     function test_SuspendedWalletsCannotCreateNorTrade() public {
@@ -335,16 +365,16 @@ contract P2PEscrowTest is P2PBase {
         vm.expectRevert(P2PEscrow.AccountSuspended.selector);
         p2p.createOffer(P2PEscrow.Side.Buy, 1 ether, PRICE, 1_000, 2_000, WINDOW, 0);
         vm.expectRevert(P2PEscrow.AccountSuspended.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
         vm.stopPrank();
 
         vm.prank(buyer);
-        uint256 tradeId = p2p.takeOffer(id, 1_000, 0);
+        uint256 tradeId = p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
         vm.prank(admin);
         registry.setSuspended(seller, true, "ipfs://r");
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.AccountSuspended.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
 
         // Lo ya abierto sigue, y el suspendido recupera lo suyo
         vm.prank(buyer);
@@ -361,7 +391,7 @@ contract P2PEscrowTest is P2PBase {
     function test_PauseResumeAndCloseOffer() public {
         (uint256 id, uint256 tradeId) = _trade();
         vm.prank(stranger);
-        p2p.takeOffer(id, 20_000, 0);
+        p2p.takeOffer(id, 20_000, 20_000 * 1e15, 0);
 
         vm.startPrank(seller);
         vm.expectEmit(address(p2p));
@@ -370,7 +400,7 @@ contract P2PEscrowTest is P2PBase {
         vm.stopPrank();
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.OfferNotAvailable.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
 
         vm.startPrank(seller);
         p2p.setOfferPaused(id, false);
@@ -383,7 +413,7 @@ contract P2PEscrowTest is P2PBase {
         vm.stopPrank();
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.OfferNotAvailable.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
 
         // La operación abierta continúa
         vm.prank(buyer);
@@ -414,7 +444,7 @@ contract P2PEscrowTest is P2PBase {
         assertEq(p2p.getTrade(tradeId).receiptCommitment, RECEIPT);
         assertEq(_held(), 100 ether);
         assertEq(p2p.claimable(buyer), 0);
-        assertEq(p2p.unpaidTrades(buyer), 0);
+        assertEq(p2p.openTrades(buyer), 1, "declarar el pago no libera el cupo");
     }
 
     function test_MarkPaidWorksAfterDeadlineIfNotCancelled() public {
@@ -446,12 +476,12 @@ contract P2PEscrowTest is P2PBase {
         p2p.release(tradeId);
         vm.prank(seller);
         p2p.release(tradeId); // sin pago declarado
-        assertEq(p2p.unpaidTrades(buyer), 0);
+        assertEq(p2p.openTrades(buyer), 0);
 
         vm.startPrank(buyer);
-        uint256 second = p2p.takeOffer(id, 10_000, 0);
+        uint256 second = p2p.takeOffer(id, 10_000, 10_000 * 1e15, 0);
         p2p.markPaid(second, RECEIPT);
-        uint256 third = p2p.takeOffer(id, 10_000, 0);
+        uint256 third = p2p.takeOffer(id, 10_000, 10_000 * 1e15, 0);
         p2p.markPaid(third, RECEIPT);
         p2p.openDispute(third);
         vm.stopPrank();
@@ -484,17 +514,53 @@ contract P2PEscrowTest is P2PBase {
 
     function test_ExpiredReturnsToOffer() public {
         (uint256 id, uint256 tradeId) = _trade();
-        vm.warp(START + WINDOW - 1);
+        vm.warp(START + WINDOW + 30 minutes - 1);
         vm.expectRevert(P2PEscrow.TooEarly.selector);
         p2p.cancelExpired(tradeId);
-        vm.warp(START + WINDOW);
+        vm.warp(START + WINDOW + 30 minutes);
         vm.prank(stranger);
         p2p.cancelExpired(tradeId);
         _assertStatus(tradeId, P2PEscrow.TradeStatus.Cancelled);
         assertEq(p2p.getOffer(id).remaining, 100 ether);
-        assertEq(p2p.unpaidTrades(buyer), 0);
+        assertEq(p2p.openTrades(buyer), 0);
         vm.expectRevert(P2PEscrow.InvalidTradeStatus.selector);
         p2p.cancelExpired(tradeId);
+    }
+
+    /// @dev Auditoría H7: quien pagó a tiempo y lo declara un segundo tarde no pierde la operación.
+    function test_GraceLetsALateDeclarationIn() public {
+        (, uint256 tradeId) = _trade();
+        vm.warp(START + WINDOW);
+        vm.prank(seller);
+        vm.expectRevert(P2PEscrow.TooEarly.selector);
+        p2p.cancelExpired(tradeId);
+        vm.prank(buyer);
+        p2p.markPaid(tradeId, RECEIPT);
+        skip(1 days);
+        vm.expectRevert(P2PEscrow.InvalidTradeStatus.selector);
+        p2p.cancelExpired(tradeId);
+    }
+
+    /// @dev Auditoría H10: tomar y dejar vencer no agota la oferta de compra de otro.
+    function test_ExpiredTradesRestoreBuyOffer() public {
+        uint256 id = _buyOffer(600 ether);
+        vm.startPrank(seller);
+        for (uint256 i; i < 3; ++i) {
+            p2p.takeOffer(id, 200_000, 200_000 * 1e15, PAYOUT);
+        }
+        vm.stopPrank();
+        assertEq(p2p.getOffer(id).remaining, 0);
+        skip(WINDOW + 30 minutes);
+        p2p.cancelExpired(1);
+        p2p.cancelExpired(2);
+        assertEq(p2p.getOffer(id).remaining, 400 ether);
+        vm.prank(buyer);
+        p2p.closeOffer(id);
+        p2p.cancelExpired(3);
+        assertEq(p2p.getOffer(id).remaining, 0, "cerrada: no se repone");
+        assertEq(p2p.claimable(seller), 600 ether);
+        assertEq(p2p.claimable(buyer), 0);
+        assertEq(_held(), 600 ether);
     }
 
     function test_CancelReturnsToPausedOffer() public {
@@ -524,7 +590,7 @@ contract P2PEscrowTest is P2PBase {
         vm.prank(buyer);
         p2p.cancelTrade(tradeId);
         vm.startPrank(buyer);
-        uint256 second = p2p.takeOffer(id, 30_000, 0);
+        uint256 second = p2p.takeOffer(id, 30_000, 30_000 * 1e15, 0);
         p2p.markPaid(second, RECEIPT);
         p2p.openDispute(second);
         p2p.cancelTrade(second);
@@ -532,7 +598,7 @@ contract P2PEscrowTest is P2PBase {
         p2p.cancelTrade(second);
         vm.stopPrank();
         assertEq(p2p.getOffer(id).remaining, 100 ether);
-        assertEq(p2p.unpaidTrades(buyer), 0);
+        assertEq(p2p.openTrades(buyer), 0);
     }
 
     // ------------------------------------------------------------------ disputas
@@ -556,7 +622,7 @@ contract P2PEscrowTest is P2PBase {
     }
 
     function test_ResolveSplits() public {
-        (, uint256 tradeId) = _disputed();
+        (, uint256 tradeId) = _ripe();
         vm.expectEmit(address(p2p));
         emit P2PEscrow.TradeStatusChanged(tradeId, P2PEscrow.TradeStatus.Resolved, arbiter);
         vm.expectEmit(address(p2p));
@@ -571,7 +637,7 @@ contract P2PEscrowTest is P2PBase {
     }
 
     function test_ResolveFakeReceiptReturnsAllToSeller() public {
-        (, uint256 tradeId) = _disputed();
+        (, uint256 tradeId) = _ripe();
         vm.prank(arbiter);
         p2p.resolve(tradeId, 0, RULING);
         assertEq(p2p.claimable(seller), 30 ether);
@@ -579,7 +645,7 @@ contract P2PEscrowTest is P2PBase {
     }
 
     function test_RevertWhen_InvalidResolution() public {
-        (, uint256 tradeId) = _disputed();
+        (, uint256 tradeId) = _ripe();
         bytes32 role = p2p.ARBITER_ROLE();
         vm.prank(admin);
         vm.expectRevert(
@@ -624,6 +690,46 @@ contract P2PEscrowTest is P2PBase {
         assertEq(p2p.claimable(buyer), 15 ether);
     }
 
+    /// @dev Auditoría H2: un árbitro coludido vaciaba una oferta en un solo bloque, sin plazo de respuesta.
+    function test_ArbiterWaits48Hours() public {
+        (, uint256 tradeId) = _disputed();
+        vm.prank(arbiter);
+        vm.expectRevert(P2PEscrow.TooEarly.selector);
+        p2p.resolve(tradeId, 10_000, RULING);
+        vm.warp(START + 48 hours - 1);
+        vm.prank(arbiter);
+        vm.expectRevert(P2PEscrow.TooEarly.selector);
+        p2p.resolve(tradeId, 10_000, RULING);
+        vm.warp(START + 48 hours);
+        vm.prank(arbiter);
+        p2p.resolve(tradeId, 10_000, RULING);
+        assertEq(p2p.claimable(buyer), 30 ether);
+    }
+
+    /// @dev Auditoría H2: el admin no decide una disputa nombrando a otra cuenta ni cambiando roles en el acto.
+    function test_AdminCannotSkipWaitsBySwappingRoles() public {
+        (, uint256 tradeId) = _ripe();
+        bytes32 arb = p2p.ARBITER_ROLE();
+        bytes32 esc = p2p.ESCALATION_ROLE();
+        vm.startPrank(admin);
+        p2p.revokeRole(esc, escalation);
+        p2p.grantRole(arb, escalation);
+        p2p.grantRole(arb, admin);
+        vm.expectRevert(P2PEscrow.TooEarly.selector);
+        p2p.resolve(tradeId, 10_000, RULING);
+        vm.stopPrank();
+        assertEq(p2p.rulesFrom(escalation), START + 48 hours + 14 days);
+        vm.warp(START + 48 hours + 14 days - 1);
+        vm.prank(escalation);
+        vm.expectRevert(P2PEscrow.TooEarly.selector);
+        p2p.resolve(tradeId, 10_000, RULING);
+        // El árbitro original no espera, y el nuevo termina pudiendo: una clave perdida no bloquea las disputas
+        vm.warp(START + 48 hours + 14 days);
+        vm.prank(escalation);
+        p2p.resolve(tradeId, 0, RULING);
+        _assertStatus(tradeId, P2PEscrow.TradeStatus.Resolved);
+    }
+
     function test_ArbiterStillResolvesAfterEscalationDelay() public {
         (, uint256 tradeId) = _disputed();
         skip(60 days);
@@ -652,31 +758,38 @@ contract P2PEscrowTest is P2PBase {
 
     // ------------------------------------------------------------------ límites
 
-    function test_TooManyUnpaidTrades() public {
+    /// @dev Auditoría H1: declarar pagos falsos ya no permite retener ofertas enteras.
+    function test_QuotaIsFreedOnlyWhenTradesEnd() public {
         uint256 id = _sell(100 ether);
         vm.startPrank(buyer);
-        p2p.takeOffer(id, 1_000, 0);
-        p2p.takeOffer(id, 1_000, 0);
-        uint256 third = p2p.takeOffer(id, 1_000, 0);
+        for (uint256 i; i < 5; ++i) {
+            p2p.markPaid(p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0), RECEIPT);
+        }
+        p2p.openDispute(1);
         vm.expectRevert(P2PEscrow.TooManyOpenTrades.selector);
-        p2p.takeOffer(id, 1_000, 0);
-        p2p.markPaid(third, RECEIPT); // libera un cupo
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
+        p2p.cancelTrade(1); // en disputa
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
+        vm.expectRevert(P2PEscrow.TooManyOpenTrades.selector);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
         vm.stopPrank();
+        vm.prank(seller);
+        p2p.release(2);
+        assertEq(p2p.openTrades(buyer), 4);
         vm.prank(stranger); // el límite es por comprador
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
     }
 
     /// @dev En una oferta de compra el cupo es del creador, que es quien debe pagar.
     function test_UnpaidLimitAppliesToBuyOfferMaker() public {
         uint256 id = _buyOffer(100 ether);
         vm.startPrank(seller);
-        for (uint256 i; i < 3; ++i) {
-            p2p.takeOffer(id, 1_000, PAYOUT);
+        for (uint256 i; i < 5; ++i) {
+            p2p.takeOffer(id, 1_000, 1_000 * 1e15, PAYOUT);
         }
         vm.expectRevert(P2PEscrow.TooManyOpenTrades.selector);
-        p2p.takeOffer(id, 1_000, PAYOUT);
-        assertEq(p2p.unpaidTrades(seller), 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, PAYOUT);
+        assertEq(p2p.openTrades(seller), 0);
     }
 
     function test_LimitsAreAdjustableWithoutTouchingOpenTrades() public {
@@ -697,10 +810,10 @@ contract P2PEscrowTest is P2PBase {
 
         vm.prank(stranger);
         vm.expectRevert(P2PEscrow.InvalidLimits.selector); // el máximo nuevo manda sobre el de la oferta
-        p2p.takeOffer(id, 20_001, 0);
+        p2p.takeOffer(id, 20_001, 20_001 * 1e15, 0);
         vm.prank(buyer);
         vm.expectRevert(P2PEscrow.TooManyOpenTrades.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
         vm.prank(buyer);
         p2p.markPaid(tradeId, RECEIPT);
         vm.prank(seller);
@@ -768,11 +881,11 @@ contract P2PEscrowTest is P2PBase {
     function test_PauseBlocksOnlyCreatingAndTaking() public {
         (uint256 id, uint256 a) = _trade();
         vm.startPrank(buyer);
-        uint256 b = p2p.takeOffer(id, 10_000, 0);
-        uint256 c = p2p.takeOffer(id, 10_000, 0);
+        uint256 b = p2p.takeOffer(id, 10_000, 10_000 * 1e15, 0);
+        uint256 c = p2p.takeOffer(id, 10_000, 10_000 * 1e15, 0);
         vm.stopPrank();
         vm.prank(stranger);
-        uint256 e = p2p.takeOffer(id, 10_000, 0);
+        uint256 e = p2p.takeOffer(id, 10_000, 10_000 * 1e15, 0);
         vm.prank(admin);
         p2p.pause();
 
@@ -781,7 +894,7 @@ contract P2PEscrowTest is P2PBase {
         p2p.createOffer(P2PEscrow.Side.Sell, 1 ether, PRICE, 1_000, 2_000, WINDOW, PAYOUT);
         vm.prank(stranger);
         vm.expectRevert(Pausable.EnforcedPause.selector);
-        p2p.takeOffer(id, 1_000, 0);
+        p2p.takeOffer(id, 1_000, 1_000 * 1e15, 0);
 
         vm.startPrank(buyer);
         p2p.markPaid(a, RECEIPT);
@@ -791,9 +904,9 @@ contract P2PEscrowTest is P2PBase {
         vm.stopPrank();
         vm.prank(seller);
         p2p.release(a);
+        skip(48 hours);
         vm.prank(arbiter);
         p2p.resolve(b, 5_000, RULING);
-        skip(WINDOW);
         p2p.cancelExpired(e);
         vm.startPrank(seller);
         p2p.setOfferPaused(id, true);
@@ -844,10 +957,10 @@ contract P2PEscrowTest is P2PBase {
         vm.prank(buyer);
         if (expected > amount) {
             vm.expectRevert(P2PEscrow.InsufficientOffer.selector);
-            p2p.takeOffer(id, clp, 0);
+            p2p.takeOffer(id, clp, uint256(clp) * 1e21 / price, 0);
             return;
         }
-        uint256 tradeId = p2p.takeOffer(id, clp, 0);
+        uint256 tradeId = p2p.takeOffer(id, clp, uint256(clp) * 1e21 / price, 0);
         uint256 tkln = p2p.getTrade(tradeId).tkln;
         assertLe(tkln * price, uint256(clp) * 1e21);
         assertGt((tkln + 1) * price, uint256(clp) * 1e21);
@@ -863,10 +976,11 @@ contract P2PEscrowTest is P2PBase {
         vm.prank(seller);
         uint256 id = p2p.createOffer(P2PEscrow.Side.Sell, tkln, price, 1, 200_000, WINDOW, PAYOUT);
         vm.startPrank(buyer);
-        uint256 tradeId = p2p.takeOffer(id, clp, 0);
+        uint256 tradeId = p2p.takeOffer(id, clp, uint256(clp) * 1e21 / price, 0);
         p2p.markPaid(tradeId, RECEIPT);
         p2p.openDispute(tradeId);
         vm.stopPrank();
+        skip(48 hours);
         vm.prank(arbiter);
         p2p.resolve(tradeId, bps, RULING);
         assertEq(p2p.claimable(buyer), uint256(tkln) * bps / 10_000);
@@ -920,7 +1034,8 @@ contract P2PHandler is Test {
         if (max == 0) return;
         clp = uint64(bound(clp, 1, max > 200_000 ? 200_000 : max));
         vm.prank(actors[who % actors.length]);
-        try p2p.takeOffer(id, clp, o.side == P2PEscrow.Side.Buy ? bytes32("c") : bytes32(0)) {
+        uint256 tkln = uint256(clp) * 1e21 / o.priceMilli;
+        try p2p.takeOffer(id, clp, tkln, o.side == P2PEscrow.Side.Buy ? bytes32("c") : bytes32(0)) {
             ++ok["take"];
         } catch {}
     }
@@ -959,7 +1074,8 @@ contract P2PHandler is Test {
     function resolve(uint256 seed, uint256 bps, bool escalated) external {
         (uint256 id, P2PEscrow.Trade memory t) = _pick(seed, P2PEscrow.TradeStatus.Disputed);
         if (id == 0) return;
-        if (escalated && block.timestamp < t.deadline) vm.warp(t.deadline);
+        uint256 from = escalated ? t.deadline : t.deadline - 12 days;
+        if (block.timestamp < from) vm.warp(from);
         vm.prank(escalated ? escalation : arbiter);
         p2p.resolve(id, bound(bps, 0, 10_000), "x");
         ++ok["resolve"];
@@ -988,7 +1104,7 @@ contract P2PHandler is Test {
     function expire(uint256 seed) external {
         (uint256 id, P2PEscrow.Trade memory t) = _pick(seed, P2PEscrow.TradeStatus.AwaitingPayment);
         if (id == 0) return;
-        if (block.timestamp < t.deadline) vm.warp(t.deadline);
+        if (block.timestamp < t.deadline + 30 minutes) vm.warp(t.deadline + 30 minutes);
         try p2p.cancelExpired(id) {
             ++ok["expire"];
         } catch {
@@ -1055,15 +1171,15 @@ contract P2PInvariantTest is StdInvariant, P2PBase {
         assertEq(_held() + outside, 3_000 ether);
     }
 
-    function invariant_UnpaidCountersMatch() public view {
+    function invariant_OpenCountersMatch() public view {
         for (uint256 i; i < actors.length; ++i) {
             uint256 n;
             for (uint256 id = 1; id <= p2p.tradeCount(); ++id) {
                 P2PEscrow.Trade memory t = p2p.getTrade(id);
-                if (t.buyer == actors[i] && t.status == P2PEscrow.TradeStatus.AwaitingPayment) ++n;
+                if (t.buyer == actors[i] && t.status <= P2PEscrow.TradeStatus.Disputed) ++n;
             }
-            assertEq(p2p.unpaidTrades(actors[i]), n);
-            assertLe(n, p2p.maxUnpaidTrades());
+            assertEq(p2p.openTrades(actors[i]), n);
+            assertLe(n, p2p.maxOpenTrades());
         }
     }
 
@@ -1097,7 +1213,7 @@ contract P2PInvariantTest is StdInvariant, P2PBase {
             assertGt(handler.ok(bytes32(bytes(actions[i]))), 0, actions[i]);
         }
         invariant_BalanceMatchesWhatIsOwed();
-        invariant_UnpaidCountersMatch();
+        invariant_OpenCountersMatch();
         invariant_ExitsNeverFail();
     }
 }

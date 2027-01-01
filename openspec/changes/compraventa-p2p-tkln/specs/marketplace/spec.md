@@ -71,6 +71,25 @@ El catálogo SHALL permitir `createListing` a toda wallet no suspendida, sin apr
 - **WHEN** se publica o se edita con más de 1.000.000 de unidades
 - **THEN** revierte con `StockTooHigh`
 
+### Requirement: Recompensa POR
+
+El marketplace de la compraventa SHALL desplegarse con `porBps` igual a 0 y sin `MINTER_ROLE` en el token, y MUST NOT emitir POR con esa configuración. Si `PARAMETERS_ROLE` lo habilita, SHALL intentar emitir POR al comprador de un producto vinculado por `porBps` del monto (tope 50 %). Un fallo de emisión MUST NOT bloquear el cobro.
+
+#### Scenario: Reventa entre wallets del mismo dueño
+
+- **WHEN** dos wallets se revenden varias veces un pasaporte certificado
+- **THEN** los pedidos se completan y no se emite POR
+
+#### Scenario: Emisión correcta
+
+- **WHEN** se completa un pedido de producto vinculado con `porBps` mayor que 0 y permiso de emisión
+- **THEN** se emite `PorRewarded` con `minted` verdadero
+
+#### Scenario: Emisión fallida
+
+- **WHEN** `porBps` es mayor que 0 y el marketplace no puede emitir
+- **THEN** el pedido se completa y `minted` es falso
+
 ## ADDED Requirements
 
 ### Requirement: Suspensión de wallets

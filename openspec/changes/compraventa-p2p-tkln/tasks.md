@@ -11,19 +11,19 @@
 - [x] 1.4 `forge test`, `forge fmt --check`, `forge build --sizes` y gas de creación medido en Sepolia de los cinco contratos.
 
 ## 2. Fase 1 · backend
-- [ ] 2.1 Esquema `toklean.listing/2` con tipo, condición, defectos, declaración y versión de las reglas; seguir leyendo `listing/1` de la V1.
-- [ ] 2.2 Indexar `OpenSellerRegistry`; subir publicaciones sin aprobación y rechazar wallets suspendidas.
-- [ ] 2.3 Filtro de artículos, denuncias, moderación, apelación y registro público; tablas D1.
-- [ ] 2.4 Reputación por contrapartes distintas, excluyendo pares recíprocos y cuentas ocultas.
-- [ ] 2.5 Canal privado: clave `TRADE_DATA_KEY`, firmas de un solo uso, permisos leídos de la cadena, acceso del árbitro registrado, límites y borrado programado.
-- [ ] 2.6 `pnpm check`, `pnpm check:alignment` y `pnpm worker:release --dry-run`; medir CPU y tamaño de fila con 3 imágenes.
+- [x] 2.1 Esquema `toklean.listing/2` con tipo, condición, defectos, declaración y versión de las reglas; seguir leyendo `listing/1` de la V1.
+- [x] 2.2 Indexar `OpenSellerRegistry`; subir publicaciones sin aprobación y rechazar wallets suspendidas.
+- [x] 2.3 Filtro de artículos, denuncias, moderación, apelación y registro público; tablas D1.
+- [x] 2.4 Reputación por contrapartes distintas, excluyendo pares recíprocos y cuentas ocultas.
+- [x] 2.5 Canal privado: clave `TRADE_DATA_KEY`, firmas de un solo uso, permisos leídos de la cadena, acceso del árbitro registrado, límites y borrado programado.
+- [x] 2.6 `pnpm check`, `pnpm check:alignment` y `pnpm worker:release --dry-run`; medir CPU y tamaño de fila con 3 imágenes. Medido en workerd local (3 imágenes de 500 KB, una fila por imagen): fila ~683 KB (tope D1 2 MB); con el base64 nativo de workerd, tiempo de reloj local ~5 ms al cifrar una, ~16 ms al leer 3 y ~28 ms al leer 6 (incluye ~6 ms de HTTP): la lectura puede superar los 10 ms de CPU del plan gratuito; medir en Cloudflare antes de publicar.
 
 ## 3. Fase 1 · frontend
-- [ ] 3.1 Publicar sin postular: formulario de usado o circular, declaración, reglas y aviso tributario.
-- [ ] 3.2 Precios solo en TKLN; filtros por condición; ficha con cifras de reputación y declaración del vendedor.
-- [ ] 3.3 Entrega en mano o envío, datos privados, referencias neutras en la cadena y avisos de plazos.
-- [ ] 3.4 Denunciar, ver el motivo de una moderación y apelar; `/admin` con moderación y suspensión.
-- [ ] 3.5 Lectura y reclamo de NFT de la V1. Textos en es y en, accesibilidad y `pnpm check`.
+- [x] 3.1 Publicar sin postular: formulario de usado o circular, declaración, reglas y aviso tributario.
+- [x] 3.2 Precios solo en TKLN; filtros por condición; ficha con cifras de reputación y declaración del vendedor.
+- [x] 3.3 Entrega en mano o envío, datos privados, referencias neutras en la cadena y avisos de plazos.
+- [x] 3.4 Denunciar, ver el motivo de una moderación y apelar; `/admin` con moderación y suspensión.
+- [x] 3.5 Lectura y reclamo de NFT de la V1. Textos en es y en, accesibilidad y `pnpm check`.
 
 ## 4. Fase 1 · ciberseguridad
 - [ ] 4.1 Revisar registro, permisos de moderación, canal privado, manejo de claves y fugas en cadena, IPFS, logs y analítica.
@@ -41,14 +41,14 @@
 - [x] 6.3 Medir tamaño y gas. Si supera 9.000 bytes o 15.100.000 de gas, detenerse e informar para dividir el diseño.
 
 ## 7. Fase 2 · backend
-- [ ] 7.1 Indexar ofertas y operaciones; API con filtros, historial y precio de referencia.
-- [ ] 7.2 Cuentas ficticias, cartola simulada y los cinco casos de transferencia; rechazar números de operación repetidos.
-- [ ] 7.3 Datos de cobro y comprobantes en el canal privado, con compromiso comprobable por el cliente.
+- [x] 7.1 Indexar ofertas y operaciones; API con filtros, historial y precio de referencia.
+- [x] 7.2 Cuentas ficticias, cartola simulada y los cinco casos de transferencia; rechazar números de operación repetidos.
+- [x] 7.3 Datos de cobro y comprobantes en el canal privado, con compromiso comprobable por el cliente.
 
 ## 8. Fase 2 · frontend
-- [ ] 8.1 Página del intercambio: ofertas, crear, tomar, pagar, liberar, cancelar, disputar y retirar.
-- [ ] 8.2 Aviso permanente de pesos simulados, comparación con el compromiso, código de referencia y advertencias antifraude.
-- [ ] 8.3 Panel de disputas para ambos árbitros. Textos en es y en, accesibilidad y `pnpm check`.
+- [x] 8.1 Página del intercambio: ofertas, crear, tomar, pagar, liberar, cancelar, disputar y retirar.
+- [x] 8.2 Aviso permanente de pesos simulados, comparación con el compromiso, código de referencia y advertencias antifraude.
+- [x] 8.3 Panel de disputas para ambos árbitros. Textos en es y en, accesibilidad y `pnpm check`.
 
 ## 9. Fase 2 · ciberseguridad
 - [ ] 9.1 Auditar `P2PEscrow` (no el autor) y repetir la tabla de fraude como ataques.

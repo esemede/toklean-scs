@@ -28,6 +28,10 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
     bytes32 public constant ESCALATION_ROLE = keccak256("ESCALATION_ROLE");
 
     uint32 private constant ESCALATION_DELAY = 14 days;
+    /// @dev Tiempo para que ambas partes aporten pruebas antes del primer fallo del árbitro.
+    uint32 private constant ARBITER_DELAY = 48 hours;
+    /// @dev Margen para que un pago hecho a tiempo no se cancele antes de declararlo.
+    uint32 private constant EXPIRY_GRACE = 30 minutes;
     uint32 private constant MIN_PAYMENT_WINDOW = 30 minutes;
     uint32 private constant MAX_PAYMENT_WINDOW = 24 hours;
     uint256 private constant BPS = 10_000;
@@ -41,8 +45,8 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
 
     /// @notice Máximo de pesos enteros por operación.
     uint64 public maxClpPerTrade = 200_000;
-    /// @notice Máximo de operaciones `AwaitingPayment` por comprador.
-    uint32 public maxUnpaidTrades = 3;
+    /// @notice Máximo de operaciones sin terminar por comprador.
+    uint32 public maxOpenTrades = 5;
 
     enum Side {
         Sell, // el creador vende TKLN y los deposita al crear
@@ -97,8 +101,11 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
 
     /// @notice TKLN por retirar de cada cuenta.
     mapping(address account => uint256) public claimable;
-    /// @notice Operaciones `AwaitingPayment` de cada comprador.
-    mapping(address buyer => uint256) public unpaidTrades;
+    /// @notice Operaciones sin terminar (`AwaitingPayment`, `Paid` o `Disputed`) de cada comprador. Declarar un pago no
+    ///         libera el cupo: si lo hiciera, una wallet podría retener ofertas enteras sin pagar.
+    mapping(address buyer => uint256) public openTrades;
+    /// @notice Desde cuándo puede resolver una cuenta nombrada árbitro o escalamiento después del despliegue.
+    mapping(address account => uint256) public rulesFrom;
 
     /// @dev Los eventos dicen qué cambió; el detalle se lee con `getOffer` y `getTrade`.
     event OfferCreated(uint256 indexed offerId, address indexed maker, Side side, uint256 amount);
@@ -107,12 +114,12 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
     event TradeOpened(
         uint256 indexed tradeId, uint256 indexed offerId, address indexed buyer, address seller, uint256 tkln
     );
-    /// @dev Con `Cancelled` también cambia `remaining` si la oferta es de venta y sigue abierta.
+    /// @dev Con `Cancelled` también cambia `remaining` si la oferta sigue abierta.
     event TradeStatusChanged(uint256 indexed tradeId, TradeStatus status, address indexed by);
     /// @dev Acompaña al `TradeStatusChanged` con `Resolved`.
     event DisputeResolved(uint256 indexed tradeId, uint256 buyerBps, string rulingURI);
     event Withdrawn(address indexed account, uint256 amount);
-    event LimitsUpdated(uint64 maxClpPerTrade, uint32 maxUnpaidTrades);
+    event LimitsUpdated(uint64 maxClpPerTrade, uint32 maxOpenTrades);
 
     error MainnetNotAllowed(uint256 chainId);
     error ZeroAddress();
@@ -127,6 +134,7 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
     error AccountSuspended();
     error OfferNotAvailable();
     error InsufficientOffer();
+    error UnexpectedAmount();
     error SelfTrade();
     error TooManyOpenTrades();
     error InvalidTradeStatus();
@@ -147,21 +155,21 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
         address arbiter,
         address escalation
     ) {
-        uint256 id = block.chainid;
-        if (id == 1 || id == 10 || id == 56 || id == 137 || id == 8453 || id == 42161 || id == 43114) {
-            revert MainnetNotAllowed(id);
-        }
+        // Lista de permitidas, no de prohibidas: Sepolia y la red local de Foundry.
+        if (block.chainid != 11155111 && block.chainid != 31337) revert MainnetNotAllowed(block.chainid);
         if (
             address(token_) == address(0) || address(registry_) == address(0) || admin == address(0)
                 || arbiter == address(0) || escalation == address(0)
         ) revert ZeroAddress();
+        if (admin == arbiter || admin == escalation || arbiter == escalation) revert RoleConflict();
         token = token_;
         registry = registry_;
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(PAUSER_ROLE, admin);
         _grantRole(PARAMETERS_ROLE, admin);
-        _grantRole(ARBITER_ROLE, arbiter);
-        _grantRole(ESCALATION_ROLE, escalation);
+        // Sin pasar por la espera de `_grantRole`: todavía no hay disputas.
+        super._grantRole(ARBITER_ROLE, arbiter);
+        super._grantRole(ESCALATION_ROLE, escalation);
     }
 
     // ================================================================== ofertas
@@ -201,8 +209,9 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
     /// @notice Pausa o reanuda una oferta propia.
     function setOfferPaused(uint256 offerId, bool paused_) external {
         Offer storage o = _openOffer(offerId);
-        o.status = paused_ ? OfferStatus.Paused : OfferStatus.Active;
-        emit OfferStatusChanged(offerId, o.status);
+        OfferStatus status = paused_ ? OfferStatus.Paused : OfferStatus.Active;
+        o.status = status;
+        emit OfferStatusChanged(offerId, status);
     }
 
     /// @notice Cierra una oferta propia para siempre. Acredita los TKLN no tomados; las operaciones abiertas siguen.
@@ -217,7 +226,9 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
     /// @notice Toma parte de una oferta por `clp` pesos enteros. Los TKLN se calculan con el precio de la oferta,
     ///         redondeando hacia abajo. En una oferta de compra, quien la toma es el vendedor: deposita su parte y fija
     ///         el compromiso de sus datos de cobro; en una de venta, `payoutCommitment` va en cero.
-    function takeOffer(uint256 offerId, uint64 clp, bytes32 payoutCommitment)
+    /// @param expectedTkln TKLN (wei) que quien firma vio en pantalla. Si no es el monto exacto, revierte: protege de una
+    ///        reorganización que asigne el mismo id a otra oferta.
+    function takeOffer(uint256 offerId, uint64 clp, uint256 expectedTkln, bytes32 payoutCommitment)
         external
         whenNotPaused
         nonReentrant
@@ -233,21 +244,22 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
 
         uint256 tkln = uint256(clp) * PRICE_SCALE / o.priceMilli;
         if (tkln == 0) revert ZeroAmount();
+        if (tkln != expectedTkln) revert UnexpectedAmount();
         if (tkln > o.remaining) revert InsufficientOffer();
 
         bool takerSells = o.side == Side.Buy;
         if (takerSells != (payoutCommitment != 0)) revert InvalidCommitment();
         if (!takerSells) payoutCommitment = o.payoutCommitment;
         (address buyer, address seller) = takerSells ? (maker, msg.sender) : (msg.sender, maker);
-        if (unpaidTrades[buyer] >= maxUnpaidTrades) revert TooManyOpenTrades();
-        ++unpaidTrades[buyer];
+        if (openTrades[buyer] >= maxOpenTrades) revert TooManyOpenTrades();
+        ++openTrades[buyer];
 
         // `tkln` no supera `remaining`, que es uint128
         o.remaining -= uint128(tkln);
         tradeId = ++tradeCount;
         Trade storage t = _trades[tradeId]; // `status` queda en AwaitingPayment
         (t.buyer, t.clp) = (buyer, clp);
-        (t.seller, t.deadline) = (seller, uint64(block.timestamp) + o.paymentWindow);
+        (t.seller, t.deadline) = (seller, uint64(block.timestamp + o.paymentWindow));
         (t.tkln, t.offerId) = (uint128(tkln), uint128(offerId));
         t.payoutCommitment = payoutCommitment;
         emit TradeOpened(tradeId, offerId, buyer, seller, tkln);
@@ -278,11 +290,11 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
         _cancel(tradeId, _buyerTrade(tradeId));
     }
 
-    /// @notice Cualquiera cancela una operación sin pago declarado y con el plazo vencido.
+    /// @notice Cualquiera cancela una operación sin pago declarado, 30 minutos después de vencer el plazo.
     function cancelExpired(uint256 tradeId) external {
         Trade storage t = _trade(tradeId);
         if (t.status != TradeStatus.AwaitingPayment) revert InvalidTradeStatus();
-        if (block.timestamp < t.deadline) revert TooEarly();
+        if (block.timestamp < uint256(t.deadline) + EXPIRY_GRACE) revert TooEarly();
         _cancel(tradeId, t);
     }
 
@@ -292,11 +304,12 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
         if (msg.sender != t.buyer && msg.sender != t.seller) revert NotParty();
         if (t.status != TradeStatus.Paid) revert InvalidTradeStatus();
         _moveTo(tradeId, t, TradeStatus.Disputed);
-        t.deadline = uint64(block.timestamp) + ESCALATION_DELAY;
+        t.deadline = uint64(block.timestamp + ESCALATION_DELAY);
     }
 
-    /// @notice El árbitro reparte los TKLN: `buyerBps` (0 a 10.000) al comprador y el resto al vendedor. Pasado
-    ///         `ESCALATION_DELAY` también puede hacerlo `ESCALATION_ROLE`.
+    /// @notice El árbitro reparte los TKLN: `buyerBps` (0 a 10.000) al comprador y el resto al vendedor. Puede
+    ///         hacerlo desde las 48 horas de la disputa; `ESCALATION_ROLE`, desde los 14 días. Una cuenta nombrada después
+    ///         del despliegue espera además 14 días, para que el admin no pueda decidir una disputa cambiando roles.
     /// @param rulingURI Referencia pública del acta, sin datos personales.
     function resolve(uint256 tradeId, uint256 buyerBps, string calldata rulingURI) external {
         Trade storage t = _trade(tradeId);
@@ -304,15 +317,19 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
         if (!escalated) _checkRole(ARBITER_ROLE);
         if (t.status != TradeStatus.Disputed) revert InvalidTradeStatus();
         if (msg.sender == t.buyer || msg.sender == t.seller) revert ArbiterIsParty();
-        if (escalated && block.timestamp < t.deadline) revert TooEarly();
+        uint256 wait = escalated ? 0 : ESCALATION_DELAY - ARBITER_DELAY;
+        if (block.timestamp + wait < t.deadline || block.timestamp < rulesFrom[msg.sender]) {
+            revert TooEarly();
+        }
         if (buyerBps > BPS) revert InvalidBps();
         uint256 len = bytes(rulingURI).length;
         if (len == 0 || len > MAX_URI_LENGTH) revert InvalidUri();
 
         _moveTo(tradeId, t, TradeStatus.Resolved);
-        uint256 toBuyer = t.tkln * buyerBps / BPS;
+        uint256 tkln = t.tkln;
+        uint256 toBuyer = tkln * buyerBps / BPS;
         claimable[t.buyer] += toBuyer;
-        claimable[t.seller] += t.tkln - toBuyer;
+        claimable[t.seller] += tkln - toBuyer;
         emit DisputeResolved(tradeId, buyerBps, rulingURI);
     }
 
@@ -328,11 +345,11 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
     // ================================================================== administración
 
     /// @notice Cambia los límites de las operaciones nuevas. Ninguno puede ser cero: para detener está la pausa.
-    function setLimits(uint64 maxClpPerTrade_, uint32 maxUnpaidTrades_) external onlyRole(PARAMETERS_ROLE) {
-        if (maxClpPerTrade_ == 0 || maxUnpaidTrades_ == 0) revert InvalidLimits();
+    function setLimits(uint64 maxClpPerTrade_, uint32 maxOpenTrades_) external onlyRole(PARAMETERS_ROLE) {
+        if (maxClpPerTrade_ == 0 || maxOpenTrades_ == 0) revert InvalidLimits();
         maxClpPerTrade = maxClpPerTrade_;
-        maxUnpaidTrades = maxUnpaidTrades_;
-        emit LimitsUpdated(maxClpPerTrade_, maxUnpaidTrades_);
+        maxOpenTrades = maxOpenTrades_;
+        emit LimitsUpdated(maxClpPerTrade_, maxOpenTrades_);
     }
 
     /// @notice Bloquea sólo crear y tomar ofertas.
@@ -356,19 +373,23 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
 
     // ================================================================== internos
 
-    /// @dev Los TKLN vuelven a la oferta de venta si sigue abierta; si no, al saldo por retirar del vendedor.
+    /// @dev El monto vuelve a estar disponible si la oferta sigue abierta. Los TKLN vuelven con él en una de venta; en una
+    ///      de compra, o si está cerrada, al saldo por retirar del vendedor.
     function _cancel(uint256 tradeId, Trade storage t) private {
         _moveTo(tradeId, t, TradeStatus.Cancelled);
         Offer storage o = _offers[t.offerId];
-        if (o.side == Side.Sell && o.status != OfferStatus.Closed) o.remaining += t.tkln;
-        else claimable[t.seller] += t.tkln;
+        uint128 tkln = t.tkln;
+        bool open = o.status != OfferStatus.Closed;
+        if (open) o.remaining += tkln;
+        if (!open || o.side == Side.Buy) claimable[t.seller] += tkln;
     }
 
-    /// @dev Saca la operación de un estado abierto (revierte si ya terminó) y libera el cupo del comprador.
+    /// @dev Saca la operación de un estado abierto (revierte si ya terminó). El cupo del comprador se libera
+    ///      sólo al terminar.
     function _moveTo(uint256 tradeId, Trade storage t, TradeStatus next) private {
         TradeStatus current = t.status;
         if (current > TradeStatus.Disputed) revert InvalidTradeStatus();
-        if (current == TradeStatus.AwaitingPayment) --unpaidTrades[t.buyer];
+        if (next > TradeStatus.Disputed) --openTrades[t.buyer];
         t.status = next;
         emit TradeStatusChanged(tradeId, next, msg.sender);
     }
@@ -403,10 +424,13 @@ contract P2PEscrow is AccessControl, Pausable, ReentrancyGuard {
         if (t.buyer != msg.sender) revert NotBuyer();
     }
 
-    /// @dev Una cuenta no puede ser árbitro y escalamiento a la vez: se revisaría a sí misma. El XOR convierte cada uno
-    ///      de esos dos roles en el otro; para los demás da un rol que no existe.
+    /// @dev Una cuenta no puede ser árbitro y escalamiento a la vez: se revisaría a sí misma. Quien recibe uno de los dos
+    ///      roles espera `ESCALATION_DELAY` antes de resolver.
     function _grantRole(bytes32 role, address account) internal override returns (bool) {
-        if (hasRole(role ^ ARBITER_ROLE ^ ESCALATION_ROLE, account)) revert RoleConflict();
+        if (role == ARBITER_ROLE || role == ESCALATION_ROLE) {
+            if (hasRole(ARBITER_ROLE, account) || hasRole(ESCALATION_ROLE, account)) revert RoleConflict();
+            rulesFrom[account] = block.timestamp + ESCALATION_DELAY;
+        }
         return super._grantRole(role, account);
     }
 

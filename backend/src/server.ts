@@ -6,6 +6,14 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { createApi } from './api/router.ts';
 import { loadConfig, publicBaseUrl, type Config } from './config.ts';
 import { loadDeployment } from './deployments.ts';
+import { compraventaDeployment } from './deployment-schema.ts';
+import { tradeCipher } from './channel/key.ts';
+import { maintain } from './channel/maintenance.ts';
+import { MemoryChannelStore } from './channel/store.ts';
+import { viemTradeChain } from './compraventa/chain.ts';
+import { MemoryModerationStore } from './compraventa/moderation-store.ts';
+import { viemP2PReader } from './p2p/chain.ts';
+import { MemoryP2PStore, P2PIndexer } from './p2p/indexer.ts';
 import { viemChainReader } from './indexer/chain.ts';
 import { Indexer } from './indexer/indexer.ts';
 import { FileSnapshotStore } from './indexer/snapshot.ts';
@@ -47,7 +55,10 @@ export interface RunningServer {
 }
 
 export async function start(config: Config, log: (m: string) => void = console.log): Promise<RunningServer> {
-  const deployment = loadDeployment(config.DEPLOYMENTS_FILE, config.CHAIN_ID);
+  const v1 = loadDeployment(config.DEPLOYMENTS_FILE, config.CHAIN_ID);
+  const active = compraventaDeployment(v1);
+  const deployment = active ?? v1;
+  const cv = !!active;
   const chain = defineChain({
     id: config.CHAIN_ID,
     name: `chain-${config.CHAIN_ID}`,
@@ -58,7 +69,7 @@ export async function start(config: Config, log: (m: string) => void = console.l
 
   const baseUrl = publicBaseUrl(config);
   const policy: UriPolicy = { gateway: config.IPFS_GATEWAY, fetchGateways: config.IPFS_GATEWAYS, baseUrl, allowedHosts: config.ALLOWED_HOSTS };
-  const reader = viemChainReader(client, deployment);
+  const reader = viemChainReader(client, deployment, cv, cv ? v1.ProductNFT : undefined);
   const store = createStore({ pinataJwt: config.PINATA_JWT, dataDir: config.DATA_DIR, baseUrl });
   if (!store.durable) log('AVISO: sin PINATA_JWT los archivos se guardan en disco local (sólo desarrollo)');
 
@@ -66,7 +77,8 @@ export async function start(config: Config, log: (m: string) => void = console.l
     chain: reader,
     chainId: deployment.chainId,
     startBlock: deployment.marketplaceStartBlock,
-    snapshots: new FileSnapshotStore(`${config.DATA_DIR}/index-${deployment.chainId}.json`),
+    snapshots: new FileSnapshotStore(`${config.DATA_DIR}/index-${deployment.chainId}${cv ? '-compraventa' : ''}.json`),
+    compraventa: cv,
     fetchJson: createJsonFetcher({ policy }),
     policy,
     confirmations: config.CONFIRMATIONS,
@@ -75,10 +87,22 @@ export async function start(config: Config, log: (m: string) => void = console.l
   });
   await indexer.init();
 
+  const p2p = deployment.P2PEscrow
+    ? new P2PIndexer({ reader: viemP2PReader(client, deployment.P2PEscrow), chainId: deployment.chainId, startBlock: deployment.p2pStartBlock ?? 0, store: new MemoryP2PStore(), confirmations: config.CONFIRMATIONS, log })
+    : undefined;
+  const moderation = new MemoryModerationStore();
+  const channel =
+    cv || p2p
+      ? { chain: viemTradeChain(client, deployment, cv), store: new MemoryChannelStore(), cipher: tradeCipher(config.TRADE_DATA_KEY, config.TRADE_DATA_KEY_PREVIOUS, config.VAULT_KEY) }
+      : undefined;
+
   const api = createApi({
+    p2p,
+    channel,
+    compraventa: cv ? { legacy: v1, moderation, vaultChain: viemVaultChain(client, deployment) } : undefined,
     indexer, chain: reader, store, deployment, policy, corsOrigins: config.CORS_ORIGINS,
     uploadsPerHour: config.UPLOADS_PER_HOUR,
-    private: { chain: viemVaultChain(client, deployment), store: new MemoryVaultStore(), vaultKey: config.VAULT_KEY, vaultKeyPrevious: config.VAULT_KEY_PREVIOUS } });
+    private: { chain: viemVaultChain(client, v1), store: new MemoryVaultStore(), vaultKey: config.VAULT_KEY, vaultKeyPrevious: config.VAULT_KEY_PREVIOUS } });
   const server = createServer(toNodeListener(api));
   await new Promise<void>((resolve) => server.listen(config.PORT, config.HOST, resolve));
   const address = server.address();
@@ -106,6 +130,22 @@ export async function start(config: Config, log: (m: string) => void = console.l
     const r = await indexer.sync();
     if (r.events) log(`indexados ${r.events} eventos hasta el bloque ${r.to} (head ${r.head})`);
   });
+
+  if (p2p) loop('p2p', config.POLL_INTERVAL_MS, () => p2p.sync());
+  if (channel) {
+    loop('retención', 60_000, () =>
+      maintain({
+        chain: channel.chain,
+        store: channel.store,
+        moderation,
+        orders: cv ? { chainId: deployment.chainId, contract: deployment.ToKleanMarketplace.toLowerCase() } : undefined,
+        trades: deployment.P2PEscrow ? { chainId: deployment.chainId, contract: deployment.P2PEscrow.toLowerCase() } : undefined,
+        indexer,
+        p2p,
+        now: Math.floor(Date.now() / 1000),
+      }),
+    );
+  }
 
   if (config.KEEPER_PRIVATE_KEY && (config.KEEPER_AUTO_RELEASE || config.KEEPER_AUTO_WITHDRAW)) {
     const account = privateKeyToAccount(config.KEEPER_PRIVATE_KEY as `0x${string}`);

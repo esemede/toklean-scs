@@ -32,6 +32,9 @@ export const configSchema = z.object({
   VAULT_KEY: z.string().optional(),
   /** Clave anterior, sólo para descifrar durante una rotación. */
   VAULT_KEY_PREVIOUS: z.string().optional(),
+  /** 32 bytes en base64 que cifran el canal privado (en este servidor los datos quedan en memoria). */
+  TRADE_DATA_KEY: z.string().optional(),
+  TRADE_DATA_KEY_PREVIOUS: z.string().optional(),
   /** Con JWT de Pinata los archivos se fijan en IPFS; sin él se guardan en DATA_DIR (sólo desarrollo). */
   PINATA_JWT: z.string().optional(),
   IPFS_GATEWAY: z.string().default('https://gateway.pinata.cloud/ipfs/'),

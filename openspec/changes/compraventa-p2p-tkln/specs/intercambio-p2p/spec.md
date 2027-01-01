@@ -4,11 +4,11 @@
 
 ### Requirement: Solo red de pruebas
 
-`P2PEscrow` MUST rechazar su despliegue en las redes 1, 10, 56, 137, 8453, 42161 y 43114. MUST NOT cobrar comisión ni tener una función que envíe TKLN a una cuenta que no sea parte de la oferta u operación.
+`P2PEscrow` SHALL desplegarse sólo en Sepolia (11155111) y en la red local (31337), y MUST rechazar cualquier otra. MUST NOT cobrar comisión ni tener una función que envíe TKLN a una cuenta que no sea parte de la oferta u operación.
 
 #### Scenario: Red principal
 
-- **WHEN** se intenta desplegar en la red 137
+- **WHEN** se intenta desplegar en la red 137 o en cualquier red que no esté permitida
 - **THEN** la creación revierte con `MainnetNotAllowed`
 
 ### Requirement: Oferta de venta
@@ -36,7 +36,7 @@ Toda wallet no suspendida SHALL crear una oferta de compra sin depositar. Al tom
 
 ### Requirement: Llenado parcial
 
-`takeOffer` SHALL recibir un monto en pesos enteros dentro de los límites, calcular los TKLN con el precio de la oferta redondeando hacia abajo y descontarlos del saldo. MUST rechazar la oferta propia, pausada, cerrada o de una wallet suspendida, y montos que superen el saldo.
+`takeOffer` SHALL recibir un monto en pesos enteros dentro de los límites, calcular los TKLN con el precio de la oferta redondeando hacia abajo y descontarlos del saldo. MUST recibir los TKLN que espera quien firma y revertir si no son exactamente los calculados. MUST rechazar la oferta propia, pausada, cerrada o de una wallet suspendida, y montos que superen el saldo.
 
 #### Scenario: Dos operaciones sobre una oferta
 
@@ -47,6 +47,11 @@ Toda wallet no suspendida SHALL crear una oferta de compra sin depositar. Al tom
 
 - **WHEN** se piden más TKLN de los disponibles
 - **THEN** revierte con `InsufficientOffer`
+
+#### Scenario: Monto distinto del esperado
+
+- **WHEN** el id corresponde a otra oferta y los TKLN calculados difieren de los esperados
+- **THEN** revierte con `UnexpectedAmount` y no se deposita nada
 
 #### Scenario: Oferta propia
 
@@ -92,12 +97,22 @@ Solo el vendedor SHALL liberar una operación `AwaitingPayment`, `Paid` o `Dispu
 
 ### Requirement: Cancelación y vencimiento
 
-El comprador SHALL poder cancelar mientras la operación no haya terminado. Cualquiera SHALL poder cancelar una `AwaitingPayment` vencida, y MUST NOT poder cancelar por vencimiento una `Paid`. Los TKLN MUST volver a la oferta de venta si sigue abierta o, si no, al saldo retirable del vendedor.
+El comprador SHALL poder cancelar mientras la operación no haya terminado. Cualquiera SHALL poder cancelar una `AwaitingPayment` desde 30 minutos después de vencer su plazo, y MUST NOT poder cancelar por vencimiento una `Paid`. Los TKLN MUST volver a la oferta de venta si sigue abierta o, si no, al saldo retirable del vendedor. Si la oferta es de compra y sigue abierta, el monto cancelado MUST volver a estar disponible en ella.
 
 #### Scenario: Plazo vencido sin pago
 
-- **WHEN** vence el plazo y un tercero llama `cancelExpired`
+- **WHEN** pasan 30 minutos del vencimiento y un tercero llama `cancelExpired`
 - **THEN** la operación queda `Cancelled` y los TKLN vuelven a la oferta
+
+#### Scenario: Declaración durante la gracia
+
+- **WHEN** el comprador llama `markPaid` un minuto después de vencer el plazo
+- **THEN** la operación pasa a `Paid`, porque `cancelExpired` aún revierte con `TooEarly`
+
+#### Scenario: Oferta de compra tomada y vencida
+
+- **WHEN** se cancela por vencimiento una operación de una oferta de compra abierta
+- **THEN** los TKLN se acreditan al vendedor y la oferta recupera ese monto
 
 #### Scenario: Pago ya declarado
 
@@ -111,7 +126,7 @@ El comprador SHALL poder cancelar mientras la operación no haya terminado. Cual
 
 ### Requirement: Disputa y árbitro
 
-Cualquiera de las partes SHALL abrir una disputa desde `Paid`. Solo `ARBITER_ROLE` SHALL resolverla, repartiendo entre comprador y vendedor de 0 a 10.000 pb, con una URI de acta sin datos personales. El árbitro MUST NOT ser parte de la operación.
+Cualquiera de las partes SHALL abrir una disputa desde `Paid`. Solo `ARBITER_ROLE` SHALL resolverla, repartiendo entre comprador y vendedor de 0 a 10.000 pb, con una URI de acta sin datos personales. El árbitro MUST NOT ser parte de la operación ni resolver antes de 48 horas de abierta la disputa.
 
 #### Scenario: Comprobante sin abono
 
@@ -123,6 +138,11 @@ Cualquiera de las partes SHALL abrir una disputa desde `Paid`. Solo `ARBITER_ROL
 - **WHEN** resuelve con 6.000 pb
 - **THEN** el comprador recibe el 60 % y el vendedor el 40 %
 
+#### Scenario: Fallo inmediato
+
+- **WHEN** el árbitro resuelve antes de 48 horas de la disputa
+- **THEN** revierte con `TooEarly`
+
 #### Scenario: Árbitro interesado
 
 - **WHEN** el árbitro es el comprador o el vendedor
@@ -130,7 +150,7 @@ Cualquiera de las partes SHALL abrir una disputa desde `Paid`. Solo `ARBITER_ROL
 
 ### Requirement: Escalamiento
 
-Pasados 14 días de la disputa sin resolución, `ESCALATION_ROLE` también SHALL poder resolverla. Ninguna cuenta MUST tener a la vez `ARBITER_ROLE` y `ESCALATION_ROLE`. El vencimiento MUST NOT repartir los TKLN por sí solo.
+Pasados 14 días de la disputa sin resolución, `ESCALATION_ROLE` también SHALL poder resolverla. Ninguna cuenta MUST tener a la vez `ARBITER_ROLE` y `ESCALATION_ROLE`, y al desplegar el admin MUST NOT ser ninguno de los dos. Una cuenta que reciba uno de esos roles después del despliegue MUST esperar 14 días para resolver. El vencimiento MUST NOT repartir los TKLN por sí solo.
 
 #### Scenario: Escalamiento anticipado
 
@@ -142,14 +162,24 @@ Pasados 14 días de la disputa sin resolución, `ESCALATION_ROLE` también SHALL
 - **WHEN** el admin concede ambos roles a una cuenta
 - **THEN** la segunda concesión revierte
 
+#### Scenario: Roles cambiados durante una disputa
+
+- **WHEN** el admin nombra árbitro a otra cuenta, o a la de escalamiento, con una disputa abierta
+- **THEN** esa cuenta no puede resolver hasta 14 días después de su nombramiento
+
 ### Requirement: Límites del contrato
 
-`P2PEscrow` SHALL aplicar un máximo de pesos por operación (200.000 inicial) y de operaciones `AwaitingPayment` por comprador (3 inicial), ambos ajustables por `PARAMETERS_ROLE` sin afectar operaciones abiertas.
+`P2PEscrow` SHALL aplicar un máximo de pesos por operación (200.000 inicial) y de operaciones sin terminar por comprador (5 inicial), ambos ajustables por `PARAMETERS_ROLE` sin afectar operaciones abiertas. Una operación MUST ocupar cupo hasta quedar `Released`, `Cancelled` o `Resolved`.
 
-#### Scenario: Cuarta operación sin pagar
+#### Scenario: Sexta operación sin terminar
 
-- **WHEN** un comprador con tres operaciones `AwaitingPayment` abre otra
+- **WHEN** un comprador con cinco operaciones sin terminar abre otra
 - **THEN** revierte con `TooManyOpenTrades`
+
+#### Scenario: Pagos declarados sin pagar
+
+- **WHEN** un comprador declara pagadas sus cinco operaciones
+- **THEN** el cupo sigue ocupado y no puede tomar otra
 
 #### Scenario: Monto sobre el máximo
 

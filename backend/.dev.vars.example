@@ -3,3 +3,6 @@ RPC_URL=http://127.0.0.1:8545
 PINATA_JWT=
 PINATA_API_URL=
 KEEPER_PRIVATE_KEY=
+
+# Opcional: canal privado de la compraventa/P2P (32 bytes en base64, distinta de VAULT_KEY).
+# TRADE_DATA_KEY=

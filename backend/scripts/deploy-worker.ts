@@ -7,7 +7,8 @@
  *   pnpm worker:release --keep-secrets   # redespliegue sin volver a subir los secretos
  *
  * Credenciales de Cloudflare: `wrangler login` (interactivo) o CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID.
- * Secretos (variables de entorno, no argumentos): RPC_URL (obligatoria), PINATA_JWT, KEEPER_PRIVATE_KEY y VAULT_KEY (opcionales).
+ * Secretos (variables de entorno, no argumentos): RPC_URL (obligatoria), PINATA_JWT, KEEPER_PRIVATE_KEY, VAULT_KEY y
+ * TRADE_DATA_KEY (opcionales).
  *
  * Pasos: 1) crea la base D1 si no existe y escribe su id en wrangler.toml, 2) aplica las migraciones, 3) despliega el
  * Worker con los secretos (siempre con --keep-vars), 4) humo real: /v1/config debe coincidir con deployments,
@@ -33,7 +34,7 @@ import {
   parseJsonOutput,
   setDatabaseId,
 } from './deploy-lib.ts';
-import { checkAlignment, startBlockWarnings, verifyConfig, verifyRules, verifyStats } from './alignment-lib.ts';
+import { checkAlignment, effectiveDeployments, startBlockWarnings, verifyConfig, verifyRules, verifyStats } from './alignment-lib.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const wranglerBin = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
@@ -216,7 +217,7 @@ async function main() {
   else {
     const config = await getJson(`${url}/v1/config`);
     if (config === undefined) smokeProblems.push('/v1/config no respondió');
-    else smokeProblems.push(...verifyConfig(config, deployments));
+    else smokeProblems.push(...verifyConfig(config, effectiveDeployments(readFileSync(tomlPath, 'utf8'), deployments)));
     const stats = await getJson(`${url}/v1/stats`);
     if (stats === undefined) smokeProblems.push('/v1/stats no respondió');
     else smokeProblems.push(...verifyStats(stats));

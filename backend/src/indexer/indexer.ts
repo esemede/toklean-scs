@@ -1,9 +1,11 @@
 import { keccak256, toBytes, type Address, type Hex } from 'viem';
 import type { ChainLog, ChainReader, RawListing, RawMerchant, RawOrder } from './chain.ts';
 import type { SnapshotStore } from './store-types.ts';
+import { z } from 'zod';
 import { MetadataFetchError, type JsonFetcher } from '../metadata/fetch.ts';
-import { listingMetadataSchema, merchantProfileSchema } from '../metadata/schema.ts';
+import { listingMetadataSchema, listingMetadataV2Schema, merchantProfileSchema } from '../metadata/schema.ts';
 import { resolveUri, type UriPolicy } from '../metadata/uri.ts';
+import type { AnyListingMetadata } from '../metadata/schema.ts';
 import {
   emptyState,
   LISTING_KIND,
@@ -39,6 +41,8 @@ export interface IndexerOptions {
   /** Segundos unix (inyectable en tests). */
   now?: () => number;
   log?: (message: string) => void;
+  /** Compraventa: vendedores sin registro previo y datos de los pedidos que sólo viven en los eventos. */
+  compraventa?: boolean;
 }
 
 export interface SyncResult {
@@ -166,6 +170,9 @@ export class Indexer {
     const uris = { listing: new Map<number, string[]>(), merchant: new Map<string, string[]>() };
     const settled = new Set<number>();
     const withdrawn = new Set<string>();
+    const passports = new Map<number, string>();
+    const reasons = new Map<string, string | undefined>();
+    const orderEvents: ChainLog[] = [];
 
     const push = <K>(map: Map<K, string[]>, key: K, uri: unknown) => {
       if (typeof uri !== 'string') return;
@@ -175,6 +182,11 @@ export class Indexer {
     for (const l of logs) {
       const a = l.args;
       const key = `${l.contract}:${l.name}`;
+      if (this.o.compraventa) {
+        if (l.contract === 'market' && a.orderId !== undefined) orderEvents.push(l);
+        if (key === 'productNft:EditionCreated' && BigInt(String(a.passportId)) > 0n) passports.set(Number(a.editionId), String(a.passportId));
+        if (key === 'registry:MerchantSuspended') reasons.set(lower(String(a.merchant)), a.suspended ? String(a.reasonURI) : undefined);
+      }
       switch (key) {
         case 'registry:MerchantApplied':
           merchants.add(lower(String(a.merchant)));
@@ -221,7 +233,8 @@ export class Indexer {
     if (orders.size) {
       const raw = await this.o.chain.readOrders([...orders]);
       for (const r of raw) {
-        this.state.orders[r.id] = toOrder(r);
+        const prev = this.state.orders[r.id];
+        this.state.orders[r.id] = this.o.compraventa ? { ...prev, ...toOrder(r) } : toOrder(r);
         listings.add(r.listingId);
         merchants.add(lower(r.seller));
         if (settled.has(r.id)) this.markPendingWithdrawal(r.seller, r.buyer);
@@ -241,6 +254,12 @@ export class Indexer {
       }
     }
 
+    for (const [key, reason] of reasons) {
+      const m = this.state.merchants[key];
+      if (m) m.suspensionReasonURI = reason;
+    }
+    await this.applyOrderHistory(orderEvents);
+
     // 3. Productos limpios: su certificación cambia fuera de este marketplace, así que se releen siempre.
     for (const l of Object.values(this.state.listings)) {
       if (l.hasProduct && l.status !== 'closed') listings.add(l.id);
@@ -249,7 +268,60 @@ export class Indexer {
     if (listings.size) {
       const raw = await this.o.chain.readListings([...listings]);
       for (const r of raw) {
-        this.state.listings[r.id] = mergeListing(this.state.listings[r.id], r, uris.listing.get(r.id));
+        const prev = this.state.listings[r.id];
+        const next = mergeListing(prev, r, uris.listing.get(r.id));
+        if (prev?.editionPassportId) next.editionPassportId = prev.editionPassportId;
+        this.state.listings[r.id] = next;
+      }
+      if (this.o.compraventa) await this.addUnknownSellers(raw.map((r) => r.seller));
+    }
+    for (const [id, passportId] of passports) {
+      const l = this.state.listings[id];
+      if (l) l.editionPassportId = passportId;
+    }
+    if (this.o.compraventa) await this.markLegacyPassports([...new Set([...listings, ...passports.keys()])]);
+  }
+
+  /** Un pasaporte con edición en la V1 no cuenta en la V2 (la V1 puede crear ediciones aún: se relee cada vez). */
+  private async markLegacyPassports(ids: number[]): Promise<void> {
+    const found = ids.flatMap((id) => {
+      const l = this.state.listings[id];
+      const passports = [l?.hasProduct ? l.productTokenId : undefined, l?.editionPassportId].filter((p): p is string => !!p);
+      return l && passports.length ? [{ l, passports }] : [];
+    });
+    if (!found.length || !this.o.chain.readLegacyEditions) return;
+    const all = [...new Set(found.flatMap((f) => f.passports))];
+    const used = await this.o.chain.readLegacyEditions(all);
+    const set = new Set(all.filter((_, i) => used[i]));
+    for (const { l, passports } of found) {
+      l.passportUsedInV1 = passports.some((p) => set.has(p)) || undefined;
+      if (l.passportUsedInV1) l.cleanVerified = false;
+    }
+  }
+
+  /** En la venta abierta se publica sin emitir nada en el registro: el vendedor se crea desde su publicación. */
+  private async addUnknownSellers(sellers: Address[]): Promise<void> {
+    const unknown = [...new Set(sellers.map(lower))].filter((s) => !this.state.merchants[s]);
+    if (!unknown.length) return;
+    for (const r of await this.o.chain.readMerchants(unknown as Address[])) this.state.merchants[lower(r.address)] = mergeMerchant(undefined, r, undefined);
+  }
+
+  /** Disputas, cierres y valoraciones de cada pedido (para reputación y retención). */
+  private async applyOrderHistory(events: ChainLog[]): Promise<void> {
+    const times = new Map<bigint, number>();
+    for (const l of events) {
+      const o = this.state.orders[Number(l.args.orderId)];
+      if (!o || !['DisputeOpened', 'DisputeResolved', 'OrderCompleted', 'OrderRefunded', 'Rated'].includes(l.name)) continue;
+      // Sin cuentas ni textos: sólo lo necesario para ir a mirar.
+      if (l.name === 'DisputeOpened') this.log(`ALERT disputa abierta pedido=${o.id} bloque=${l.blockNumber}`);
+      if (l.name === 'DisputeResolved') this.log(`ALERT fallo de disputa pedido=${o.id} comprador_pb=${Number(l.args.buyerBps)} bloque=${l.blockNumber}`);
+      if (l.name === 'DisputeOpened') o.disputed = true;
+      else {
+        if (!times.has(l.blockNumber)) times.set(l.blockNumber, (await this.o.chain.getBlockTimestamp?.(l.blockNumber)) ?? this.now());
+        const at = times.get(l.blockNumber)!;
+        if (l.name === 'Rated') Object.assign(o, { score: Number(l.args.score), ratedAt: at });
+        else o.closedAt = at;
+        if (l.name === 'DisputeResolved') Object.assign(o, { disputed: true, buyerBps: Number(l.args.buyerBps) });
       }
     }
   }
@@ -268,7 +340,8 @@ export class Indexer {
 
     for (const l of Object.values(this.state.listings)) {
       if (l.metadataStatus === 'pending' && l.metadataURI && l.metadataRetryAt <= now) {
-        jobs.push(() => this.enrich(l, l.metadataURI!, l.metadataHash, listingMetadataSchema, now, (meta) => {
+        const schema = this.o.compraventa ? z.union([listingMetadataV2Schema, listingMetadataSchema]) : listingMetadataSchema;
+        jobs.push(() => this.enrich<AnyListingMetadata>(l, l.metadataURI!, l.metadataHash, schema, now, (meta) => {
           const image = sanitizeMedia(meta.image, this.o.policy);
           if (!image) return null;
           return { ...meta, images: meta.images?.filter((u) => sanitizeMedia(u, this.o.policy)) };

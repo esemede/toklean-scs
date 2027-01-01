@@ -135,3 +135,17 @@ export function orderRaw(id: number, listingId: number, over: Partial<RawOrder> 
     ...over,
   };
 }
+
+const pngChunk = (type: string, data: number[] | Uint8Array) => [
+  (data.length >>> 24) & 0xff,
+  (data.length >>> 16) & 0xff,
+  (data.length >>> 8) & 0xff,
+  data.length & 0xff,
+  ...[...type].map((c) => c.charCodeAt(0)),
+  ...data,
+  0, 0, 0, 0, // CRC (no se comprueba)
+];
+
+/** PNG mínimo y completo; `idat` cambia el contenido y `extra` agrega chunks (p. ej. EXIF). */
+export const tinyPng = (idat: number[] = [1], extra: Array<[string, number[]]> = []) =>
+  Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...pngChunk('IHDR', Array<number>(13).fill(0)), ...extra.flatMap(([t, d]) => pngChunk(t, d)), ...pngChunk('IDAT', idat), ...pngChunk('IEND', [])]);

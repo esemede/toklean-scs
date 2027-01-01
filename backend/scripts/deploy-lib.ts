@@ -119,6 +119,16 @@ export function buildSecrets(env: Record<string, string | undefined>): SecretsRe
   } else skipped.push('VAULT_KEY (sin ella la bóveda del QR responde 503; si ya está en Cloudflare se conserva)');
 
   // Sólo en una rotación: no se avisa si falta.
+  // Opcionales: sin TRADE_DATA_KEY el canal privado de la compraventa responde 503.
+  for (const name of ['TRADE_DATA_KEY', 'TRADE_DATA_KEY_PREVIOUS'] as const) {
+    const key = env[name]?.trim();
+    if (key) {
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) throw new Error(`${name} debe ser 32 bytes en base64 (openssl rand -base64 32)`);
+      if (key === vault) throw new Error(`${name} debe ser distinta de VAULT_KEY`);
+      secrets[name] = key;
+    }
+  }
+
   const previous = env.VAULT_KEY_PREVIOUS?.trim();
   if (previous) {
     if (!/^[A-Za-z0-9+/]{43}=$/.test(previous)) throw new Error('VAULT_KEY_PREVIOUS debe ser 32 bytes en base64');

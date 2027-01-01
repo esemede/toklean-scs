@@ -12442,7 +12442,7 @@ export const p2PEscrowAbi = [
   },
   {
     "type": "function",
-    "name": "maxUnpaidTrades",
+    "name": "maxOpenTrades",
     "inputs": [],
     "outputs": [
       {
@@ -12517,6 +12517,25 @@ export const p2PEscrowAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "openTrades",
+    "inputs": [
+      {
+        "name": "buyer",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -12625,6 +12644,25 @@ export const p2PEscrowAbi = [
   },
   {
     "type": "function",
+    "name": "rulesFrom",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setLimits",
     "inputs": [
       {
@@ -12633,7 +12671,7 @@ export const p2PEscrowAbi = [
         "internalType": "uint64"
       },
       {
-        "name": "maxUnpaidTrades_",
+        "name": "maxOpenTrades_",
         "type": "uint32",
         "internalType": "uint32"
       }
@@ -12693,6 +12731,11 @@ export const p2PEscrowAbi = [
         "internalType": "uint64"
       },
       {
+        "name": "expectedTkln",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
         "name": "payoutCommitment",
         "type": "bytes32",
         "internalType": "bytes32"
@@ -12724,25 +12767,6 @@ export const p2PEscrowAbi = [
     "type": "function",
     "name": "tradeCount",
     "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "unpaidTrades",
-    "inputs": [
-      {
-        "name": "buyer",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
     "outputs": [
       {
         "name": "",
@@ -12808,7 +12832,7 @@ export const p2PEscrowAbi = [
         "internalType": "uint64"
       },
       {
-        "name": "maxUnpaidTrades",
+        "name": "maxOpenTrades",
         "type": "uint32",
         "indexed": false,
         "internalType": "uint32"
@@ -13193,6 +13217,11 @@ export const p2PEscrowAbi = [
   {
     "type": "error",
     "name": "TooManyOpenTrades",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "UnexpectedAmount",
     "inputs": []
   },
   {

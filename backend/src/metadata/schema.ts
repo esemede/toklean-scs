@@ -109,6 +109,60 @@ export const listingMetadataSchema = z.strictObject({
 });
 export type ListingMetadata = z.infer<typeof listingMetadataSchema>;
 
+export const CONDITIONS_V2 = ['like_new', 'good', 'fair', 'for_parts'] as const;
+/** Versión de las reglas y de la lista de artículos prohibidos que acepta el vendedor. */
+export const RULES_VERSION = '2027-01-01.1';
+/** "alimentos" está prohibido y los servicios salen de la compraventa. */
+const CATEGORIES_V2 = CATEGORIES.filter((c) => c !== 'services' && c !== 'food') as [Category, ...Category[]];
+
+const listingV2Shape = z.strictObject({
+  schema: z.literal('toklean.listing/2'),
+  offer: z.enum(['used', 'circular']),
+  name: text(1, 120),
+  description: text(1, 2000),
+  image: mediaUri,
+  images: z.array(mediaUri).max(6).optional(),
+  category: z.enum(CATEGORIES_V2),
+  tags: z.array(text(1, 30)).max(8).optional(),
+  condition: z.enum(CONDITIONS_V2).optional(),
+  /** `[]` declara que no hay defectos. */
+  defects: z.array(text(1, 200)).max(10).optional(),
+  declaration: z.strictObject({
+    ownItem: z.literal(true),
+    notProhibited: z.literal(true),
+    rulesVersion: z.string().min(1).max(32),
+    sellerType: z.enum(['occasional', 'business']),
+  }),
+  production: productionSchema.optional(),
+  shipping: z.strictObject({ regions: z.array(text(1, 40)).max(20), days: z.number().int().min(0).max(120).optional() }).optional(),
+});
+
+const usedRules = (v: z.infer<typeof listingV2Shape>, ctx: z.RefinementCtx) => {
+  const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: path.split('.'), message });
+  if (v.offer !== 'used') return;
+  if (!v.condition) issue('condition', 'un usado declara su condición');
+  if (!v.defects) issue('defects', 'describe los defectos, o [] si no tiene');
+  // Un aparato eléctrico "para repuestos" puede ser un residuo (RAEE): no se admite (cumplimiento.md §2).
+  if (v.condition === 'for_parts' && v.category === 'electronics') issue('condition', 'no se admite "para repuestos" en electrónica');
+  if (v.production) issue('production', 'sólo en productos circulares');
+};
+
+/** Lectura: acepta cualquier versión de reglas ya publicada. */
+export const listingMetadataV2Schema = listingV2Shape.superRefine(usedRules);
+/** Subida: además exige la versión vigente de las reglas. */
+export const listingUploadSchemaV2 = listingV2Shape.superRefine((v, ctx) => {
+  usedRules(v, ctx);
+  if (v.declaration.rulesVersion !== RULES_VERSION) ctx.addIssue({ code: 'custom', path: ['declaration', 'rulesVersion'], message: `las reglas vigentes son ${RULES_VERSION}` });
+});
+export type ListingMetadataV2 = z.infer<typeof listingV2Shape>;
+/** Lo que puede tener guardado el índice: `listing/1` (V1) o `listing/2`. */
+export type AnyListingMetadata = Omit<Partial<ListingMetadataV2>, 'schema' | 'name' | 'description' | 'image' | 'category' | 'condition' | 'shipping'> &
+  Omit<ListingMetadata, 'schema' | 'condition' | 'category'> & {
+    schema: ListingMetadata['schema'] | ListingMetadataV2['schema'];
+    category: Category;
+    condition?: ListingMetadata['condition'] | ListingMetadataV2['condition'];
+  };
+
 export const merchantProfileSchema = z.strictObject({
   schema: z.literal('toklean.merchant/1'),
   name: text(1, 80),
