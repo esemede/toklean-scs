@@ -116,11 +116,19 @@ La API SHALL exponer `/v1/community/{rules,points/:address,ranking,attestations,
 - **THEN** responde 400 `invalid_query`
 
 ### Requirement: Ranking reproducible desde eventos
-El ranking SHALL sumar los puntos de los eventos `Finalized` por productor, ordenar de mayor a menor con desempate por dirección e informar la cantidad de pasaportes.
+El ranking SHALL sumar los puntos de los eventos `Finalized` por productor, ordenar de mayor a menor con desempate por dirección e informar la cantidad de pasaportes. MUST excluir las cuentas de `HIDDEN_ACCOUNTS` antes de numerar las posiciones; los puntos por cuenta no cambian.
 
 #### Scenario: Dos finalizaciones de un productor
 - **WHEN** existen dos eventos `Finalized` del mismo productor
 - **THEN** aparece una sola fila con la suma de puntos y 2 pasaportes
+
+#### Scenario: Cuenta de prueba con más puntos
+- **WHEN** una cuenta oculta tiene más puntos que las demás
+- **THEN** no aparece y la primera cuenta visible ocupa la posición 1
+
+#### Scenario: Puntos de una cuenta oculta
+- **WHEN** se consulta `/v1/community/points/:address` de una cuenta oculta
+- **THEN** responde sus puntos on-chain
 
 ### Requirement: Alertas de eventos sensibles
 El cron del Worker SHALL escribir una línea `ALERT` en sus registros por cada `RulesPublished`, `ChallengesReset`, `Pardoned`, `RoleGranted` o `RoleRevoked` nuevo de `RuleBook` o `ImpactLedger`.
@@ -139,3 +147,29 @@ La página `/comunidad` SHALL mostrar puntos de la wallet conectada, ranking (20
 #### Scenario: Backend sin la fase
 - **WHEN** la API responde 404
 - **THEN** cada sección muestra un aviso de no disponible, no un error
+
+### Requirement: Estado de una atestación anulada
+La API SHALL informar `voided` para un pasaporte cuyo último cambio de estado fue `Voided`, sin contarlo como impugnación, y la página de comunidad SHALL mostrarlo como anulado.
+
+#### Scenario: Atestación anulada
+- **WHEN** una atestación pendiente se anula
+- **THEN** la API devuelve `status: "voided"`, no aumenta las impugnaciones y la página muestra "Anulada"
+
+#### Scenario: Nueva atestación
+- **WHEN** el pasaporte se vuelve a atestar tras la anulación
+- **THEN** la API devuelve `status: "pending"`
+
+### Requirement: Documento de reglas comprobado
+La página de comunidad SHALL permitir comparar el documento de cada versión de reglas con su `docHash` on-chain y mostrar si coincide, no coincide o no se pudo comprobar.
+
+#### Scenario: Versión 1 desplegada
+- **WHEN** se comprueba el documento de la versión 1, cuya URI apunta a un commit fijo
+- **THEN** se indica que coincide con el `docHash`
+
+#### Scenario: Documento modificado
+- **WHEN** el contenido de la URI produce otro hash
+- **THEN** se advierte que no coincide
+
+#### Scenario: Origen no comprobable
+- **WHEN** la URI no es de IPFS ni de un commit fijo
+- **THEN** se indica que no se pudo comprobar

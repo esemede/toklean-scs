@@ -18,7 +18,7 @@ Generado con apoyo de `graphify` (2026-12-29: scs 3.048 nodos, front 1.780) y re
 | Despliegue y CI | `script/`, `deployments/` | `backend/scripts/{deploy-testnet,deploy-worker,check-alignment}.ts`, `.github/workflows/` | Cloudflare Pages desde `main` | `docs/GUIA-PROYECTO.md` §11b |
 
 ## Especificación por capacidad (`openspec/specs/`)
-`token-gobernanza`, `impacto-nft`, `pasaporte-energia`, `marketplace`, `producto-vivo`, `nft-producto-qr`, `boveda-produccion-resenas`, `comunidad`, `mapa-reciclaje`, `administracion-roles`, `plataforma-web`. Justificación y funcionamiento: `docs/DOCUMENTO-TECNICO.md` (dueño: `experto-circular`).
+`token-gobernanza`, `impacto-nft`, `pasaporte-energia`, `marketplace`, `producto-vivo`, `nft-producto-qr`, `boveda-produccion-resenas`, `comunidad`, `mapa-reciclaje`, `administracion-roles`, `plataforma-web`. Cambios cerrados: `openspec/changes/archive/`; en curso: `redespliegue-contratos-v2` (contratos en `src/v2/`, pruebas en `test/v2/`, sin desplegar). Justificación y funcionamiento: `docs/DOCUMENTO-TECNICO.md` (dueño: `experto-circular`).
 
 ## Núcleos (más conectados en el grafo: cambiar aquí tiene más alcance)
 - Contratos: `ToKleanMarketplace`, `ToKleanCatalog`, `ImpactLedger`, `ToKleanGovernance`, `RecyclingBatchNFT`, `ProductImpact`, `ProductNFT`, `CircularProductNFT`, `ToKleanStaking`.

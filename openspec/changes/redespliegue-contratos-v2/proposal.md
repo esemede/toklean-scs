@@ -5,8 +5,8 @@ Cuatro hallazgos tienen su causa en contratos desplegados, que son inmutables: u
 
 ## What Changes
 - **BREAKING** Catálogo V2: fija al publicar si el pasaporte irá a `LivingProduct` o al comprador, y exige el stock esperado al editar.
-- Gobernanza V2: exige comité para toda acción sobre un contrato externo, sea cual sea la categoría.
-- **BREAKING** Árboles, lotes y limpiezas V2: rechazan una evidencia de registro ya usada.
+- Gobernanza V2: exige comité para toda acción salvo `setParams`, sea cual sea la categoría, y fija mínimos a sus parámetros.
+- **BREAKING** Árboles, lotes y limpiezas V2: una evidencia de registro acredita una sola vez.
 - Se desarrolla y se prueba ahora. **No se publica:** el despliegue necesita un plan propio y otra aprobación del usuario.
 
 **Material o residuo:** lotes de todos los materiales y productos con pasaporte.

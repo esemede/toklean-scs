@@ -1,7 +1,7 @@
 # ToKlean comunitario: gobernanza, gamificación de impacto y plugins
 
 > Documento de diseño (propuesta para decidir), 2026-12-05. Lo redactó el equipo de agentes a pedido del dueño del proyecto.
-> **Nada de esto está implementado ni desplegado.** Las cifras de puntaje son **ilustrativas**, no factores reales: los definirá la comunidad con fuentes.
+> **Estado al 2027-01-01:** de este diseño solo están implementados y desplegados en Sepolia `RuleBook` (reglas v1) e `ImpactLedger`, con la API, el ranking y la página `/comunidad`; la emisión de REC está apagada. Delegación, gobernanza v2, temporadas, misiones y plugins siguen siendo propuesta. Las cifras de puntaje son **ilustrativas**, no factores reales: los definirá la comunidad con fuentes.
 > Las referencias legales (Ley REP, SINADER/RETC, datos personales) están **por validar** con el agente `cumplimiento` y un abogado.
 
 ## 0. Idea en una página
@@ -110,7 +110,7 @@ Una maceta de **1,0 kg**: 0,60 kg de PET reciclado (lote recolectado y procesado
 Una maceta equivalente con **plástico virgen y energía de red** daría ≈ 0 puntos (no hay material recuperado) y **no** sería "producto limpio". Dos EcoMacetas idénticas **no** valen igual si una tiene mejor energía, circularidad o verificación: **ese es el diferencial de valor inicial**.
 
 ### 3.4 Del puntaje al valor
-1. **Valor inicial del REC (contratos `RuleBook` + `ImpactLedger`, implementados y auditados en testnet, aún sin desplegar):** un auditor (≠ fabricante) **atesta** los puntos de un producto certificado; hay una **ventana de impugnación** (1–30 días); al **finalizar** se acreditan los puntos (no transferibles) al fabricante. El REC **no se acuña automáticamente**: el productor lo **reclama** (`claimRec`) y se convierte con la tasa `k` **vigente al reclamar**, dentro de un **presupuesto por ventana** anclado en el tiempo y con un **tope por productor** (25 % de la ventana en la versión 1). La emisión de REC parte **apagada** (presupuesto 0) hasta que `contador` proponga cifras y el usuario las apruebe. Más impacto → más puntos → más REC reclamable.
+1. **Valor inicial del REC (contratos `RuleBook` + `ImpactLedger`, desplegados en Sepolia, sin auditoría externa):** un auditor (≠ fabricante) **atesta** los puntos de un producto certificado; hay una **ventana de impugnación** (1–30 días); al **finalizar** se acreditan los puntos (no transferibles) al fabricante. El REC **no se acuña automáticamente**: el productor lo **reclama** (`claimRec`) y se convierte con la tasa `k` **vigente al reclamar**, dentro de un **presupuesto por ventana** anclado en el tiempo y con un **tope por productor** (25 % de la ventana en la versión 1). La emisión de REC parte **apagada** (presupuesto 0) hasta que `contador` proponga cifras y el usuario las apruebe. Más impacto → más puntos → más REC reclamable.
    *Ventana de emisión:* se abre con el primer reclamo tras cerrar la anterior (evento `WindowOpened`) y dura lo que fijaba la versión vigente al abrirla; mientras está abierta rigen el presupuesto y el tope por productor **vigentes** (si la gobernanza los cambia, aplican de inmediato, pero sin cambiar la duración). Como la ventana es fija, un productor puede cobrar su tope al final de una ventana y otra vez al comienzo de la siguiente.
    *Pendiente antes de producción o de usar los puntos para voto:* restar puntos/REC por fraude descubierto tarde, tope de puntos por productor y época, bond del comercio y gate del comité.
 2. **Valor visible del NFT/producto:** el pasaporte muestra su puntaje y su versión de reglas; el marketplace permite **ordenar y filtrar por impacto** y sugiere una banda de precio (en TKLN/REC o referencia en CLP). No fija precios: informa.
@@ -277,7 +277,7 @@ Datos de la API de GitHub al **2026-12-05** (estrellas y último *push*). "Licen
 
 | # | Decisión | Estado |
 |---|---|---|
-| 1 | **Orden de trabajo**: terminar el despliegue v2 antes de construir `RuleBook`/`ImpactLedger` (lo nuevo se despliega como contratos adicionales). | **Decidido (2026-12-10)**: sí. El despliegue v2 en Sepolia está hecho; falta que el admin firme las 6 concesiones de roles de los lotes y el cambio de Worker y frontend. |
+| 1 | **Orden de trabajo**: terminar el despliegue v2 antes de construir `RuleBook`/`ImpactLedger` (lo nuevo se despliega como contratos adicionales). | **Decidido (2026-12-10)**: sí. El despliegue v2 en Sepolia está hecho; los roles de los lotes, el Worker y el frontend también (2027-01-01). |
 | 2 | **Peso de voto**: TKLN en stake **+ bono acotado por puntos de impacto** (tope +50 %). Además, el ticker de la moneda pasa a **TKLN**. | **Decidido (2026-12-10)**: sí, híbrido con tope; ticker **TKLN** en toda la interfaz, API y documentación (la constante `TKN` de los contratos desplegados se conserva por inmutabilidad). |
 | 3 | **Precios en CLP**: solo como referencia visual; el pago se hace en TKLN o REC. El cobro real en pesos queda como plugin posterior con revisión legal y tributaria. | **Decidido (2026-12-10)**: sí. |
 | 4 | **Primeros plugins oficiales**: inventario/balance de masas propio + conector InvenTree. | **Decidido (2026-12-15)**: sí. |

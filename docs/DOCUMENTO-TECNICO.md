@@ -4,10 +4,11 @@ Justificación y funcionamiento de cada funcionalidad, para que el equipo de des
 
 | | |
 |---|---|
-| Estado descrito | Código de la rama de trabajo; red de pruebas Ethereum Sepolia (11155111), sin dinero real |
+| Estado descrito | Lo publicado el 2027-01-01 (Worker `cf1f0eca-2bcf-4b63-9fcb-f44ab2c49587`, web `01e74ba`) en la red de pruebas Ethereum Sepolia (11155111), sin dinero real. Los contratos V2 de `src/v2/` no están desplegados |
 | Fecha | 2027-01-01 |
 | Especificación normativa (requisitos y escenarios) | `openspec/specs/<capacidad>/spec.md` |
-| Cambios propuestos, aún no implementados | `openspec/changes/` |
+| Cambios aún no publicados | `openspec/changes/` (hoy solo `redespliegue-contratos-v2`) |
+| Cambios cerrados | `openspec/changes/archive/` |
 
 ## Cómo usar este documento
 
@@ -116,7 +117,7 @@ flowchart LR
 
 ### Controles antifraude existentes y faltantes
 - **Existen:** peso que no puede crecer más de 2 % entre traspasos y no sube al clasificar o procesar; consumo no mayor que el disponible (evita doble uso del mismo lote); receptor distinto del emisor; manejo restringido de peligrosos antes de procesar.
-- **Faltan:** peso inicial independiente (la recolección es autodeclarada), detección de evidencia reutilizada, cuentas vinculadas, y verificación de autorizaciones sanitarias o ambientales de cada actor.
+- **Faltan:** peso inicial independiente (la recolección es autodeclarada), detección de evidencia reutilizada en contrato (la web solo avisa de coincidencias exactas), cuentas vinculadas, y verificación de autorizaciones sanitarias o ambientales de cada actor.
 
 ### Brechas frente a la Ley REP
 - ToKlean **no es** un sistema de gestión, no declara ante el RETC ni acredita cumplimiento de metas por un productor.
@@ -175,7 +176,7 @@ flowchart LR
 ```
 
 1. El proponente necesita 100 TKLN en stake un segundo antes de crear.
-2. El front sube `{title, description, category}` como documento de evidencia a IPFS y llama `propose` con `target = 0x0` (señal).
+2. El front sube `{title, description, category}` como documento de evidencia a IPFS y llama `propose` con `target = 0x0` (señal). Al leerla compara el texto con su hash on-chain y no lo muestra si no coincide.
 3. Voto único por cuenta, peso igual al stake en el snapshot. Quórum: 4 % del stake total del snapshot, contando a favor y abstención; además a favor debe superar a en contra.
 4. Cualquiera encola y ejecuta. El contrato admite una llamada ejecutable (`target` + `data`, sin valor), pero la web no la construye.
 
@@ -210,8 +211,7 @@ flowchart LR
 - **Medido en Sepolia:** parámetros 1 día / 5 días / 2 días / 4 % / 100 TKLN, APR 1250, faucet 50 TKLN cada 24 h habilitado.
 - **No probado con wallet real:** sin evidencia de un ciclo completo de propuesta; on-chain hay 0 propuestas.
 - **Riesgos:**
-  - Categoría autodeclarada: una propuesta de fondos rotulada `Other` evita el comité.
-  - La descripción leída de IPFS no se contrasta con `descriptionHash` en el front.
+  - La exigencia de comité depende de la categoría que declara el proponente. **Mitigado** en la web: se muestran destino y función y se avisa si la acción no pasará por el comité. La corrección en contrato está en `redespliegue-contratos-v2`, sin desplegar.
   - El título y la descripción no se leen de ningún índice; con muchas propuestas, todo depende del RPC.
   - Admin es una sola cuenta (con delegación EIP-7702) que reúne admin, guardián y parámetros; el faucet permite acumular TKLN de voto con varias direcciones.
   - Un APR alto emite REC sin tope.
@@ -219,8 +219,7 @@ flowchart LR
 
 ### Mejoras propuestas
 
-- (Propuesta) Derivar la exigencia de cumplimiento del `target`/selector, o exigirla para toda propuesta con `target` distinto de 0.
-- (Propuesta) Verificar el keccak256 de la descripción en el front y avisar si no coincide.
+- (Pendiente de despliegue) Comité obligatorio para toda acción externa: `ToKleanGovernanceV2` en `redespliegue-contratos-v2`.
 - (Propuesta) Antes de mainnet: admin en Safe más Timelock, guardián multisig separado, tope de REC o presupuesto de emisión, y sin faucet.
 - (Propuesta) Plazo de caducidad para propuestas `Succeeded` no encoladas.
 
@@ -249,7 +248,7 @@ flowchart LR
 
 **Árbol:** `plant` (Pendiente) → `verifyPlanting` (Verificado o Rechazado; fija CO2 anual estimado, máx. 500 kg) → `recordCheckpoint` (Creciendo, Maduro, Muerto) y `reportProgress` (solo evento). CO2 estimado = anual × tiempo desde la verificación, detenido al morir.
 
-**Idea:** `proposeIdea` → `endorse` → `review` (En revisión, Aprobada, Rechazada) → `registerImplementation` (Implementada).
+**Idea:** `proposeIdea` → `endorse` → `review` (En revisión, Aprobada, Rechazada) → `registerImplementation` (Implementada). La web genera un documento canónico `toklean.idea/1`, sin fecha ni autor: el mismo contenido da el mismo hash, y si ya existe no se pide firmar el registro.
 
 **Lote:**
 
@@ -301,21 +300,20 @@ El fabricante también puede consumir desde `Procesado` si es dueño del lote. `
 - **Medido en Sepolia (2027-01-01):** 0 árboles, 0 ideas, 1 lote, 0 campañas. De las cuentas documentadas en el repositorio, **ninguna** tiene `VERIFIER_ROLE` en árbol, idea ni limpieza, ni `ORGANIZER_ROLE`; el auditor solo lo tiene en lotes y pasaporte. Mientras el admin no lo conceda, el panel de árboles no tiene operador conocido.
 - **No probado con wallet real:** plantar, verificar, proponer, subir evidencia.
 - **Deuda y riesgos:**
-  - Sin unicidad de evidencia en árboles, lotes ni limpiezas: el mismo árbol puede registrarse varias veces.
-  - La "prueba de anterioridad" de ideas es débil desde la web: el hash cubre un JSON con actor y fecha, así que el mismo contenido genera hashes distintos.
-  - La interfaz enlaza evidencias sin comparar su hash con el on-chain.
-  - Los límites de la subida a IPFS están pendientes de endurecer; el detalle se gestiona fuera del repositorio público.
-  - Los contadores suman el peso declarado, incluso de lotes no verificados o rechazados; los árboles plantados incluyen pendientes y rechazados.
+  - Los contratos actuales no exigen evidencia única en árboles, lotes ni limpiezas. **Mitigado** en la web con avisos de evidencia repetida al verificar árboles y consultar lotes; decide el verificador. La corrección está en `redespliegue-contratos-v2`, sin desplegar.
+  - El aviso compara los 100 árboles más recientes y los hashes y CID declarados en sus documentos; no compara imágenes parecidas.
+  - El hash de una idea solo prueba identidad exacta: cambiar una letra da otro. Las registradas con el formato anterior conservan su hash.
+  - La comprobación contra el hash on-chain es a pedido, hasta 10 MB y 20 s; si la puerta de enlace falla, el resultado es "no se pudo comprobar". Prueba integridad, no veracidad.
+  - El material reciclado y su CO2e suman solo el peso de salida de lotes procesados y no rechazados; lo declarado se muestra aparte. Ese peso lo informa el reciclador, no un tercero. Los árboles plantados incluyen pendientes y rechazados.
   - Rechazar un lote no descuenta `processedGramsByMaterial` ni `verifiedGramsByCollector`.
   - El CO2e del panel usa factores por material sin verificar (`services/impact.ts`): siempre "estimado".
   - CO2 de árboles: solo se leen los 300 más recientes.
 
 ### Mejoras propuestas
 
-- (Propuesta) Contadores basados en peso aceptado por un tercero, excluyendo rechazados.
-- (Propuesta) Hash de contenido determinista para ideas (sin actor ni fecha) y detección de hashes de foto repetidos.
+- (Propuesta) Contadores basados en peso confirmado por un tercero.
+- (Pendiente de despliegue) Evidencia de registro única en contrato: `redespliegue-contratos-v2`.
 - (Propuesta) Pantallas de custodia, limpiezas y curaduría; asignar verificadores en los contratos reutilizados.
-- (Propuesta) Verificación de hash al mostrar evidencia.
 - (Propuesta) Consolidar los materiales del lote con la taxonomía del mapa.
 
 ## Pasaporte de producto y energía (CircularProductNFT, EnergyFactors)
@@ -491,16 +489,14 @@ Valores leídos en Sepolia el 2027-01-01: comisión, POR, ventanas, `living` con
 - **No probado en real:** no consta en esta revisión un recorrido completo desde el sitio con wallet real, incluidas disputa y personalización.
 - **Keeper apagado** (`KEEPER_AUTO_RELEASE` y `KEEPER_AUTO_WITHDRAW` en `false`): alguien debe enviar la liberación y cada cuenta su retiro.
 - **Posibles defectos observados:**
-  - `ToKleanCatalog.finish` (línea 246) suma `qty` al reponer aunque la tienda haya redefinido el stock con pedidos abiertos: puede quedar inflado.
-  - `backend/src/api/upload.ts:83` no valida el host de `banner` (el indexador sí lo descarta).
-  - `editedMetadata` (`services/marketplace.ts:348`) pierde `images`, `condition`, `co2eKg` y `certifications` al editar.
+  - El stock repuesto tras un reembolso puede no cuadrar si la tienda lo editó con pedidos abiertos. **Mitigado** en la web: relee el stock on-chain antes de firmar y se detiene si cambió. Queda una ventana entre la lectura y la transacción, que cierra `ToKleanCatalogV2` (`redespliegue-contratos-v2`, sin desplegar).
+  - **Pendiente:** al editar textos o producción se conservan todos los campos que entrega la API, pero una imagen adicional que la API filtra por su origen (`backend/src/indexer/indexer.ts`) no llega a la web y se pierde sin aviso. Cambiar solo precio o stock reutiliza la URI y no pierde nada.
   - `backend/wrangler.toml:25` usa `MARKETPLACE_START_BLOCK` 12307200 frente a 12275972 del despliegue; al reindexar desde cero convendría verificar que no falten eventos.
-  - El panel de retiro muestra TKLN y REC, no POR (`components/marketplace/forms.tsx:301`).
 - **Riesgos:** reputación y ventas inflables con dos cuentas propias (cuesta la comisión); árbitro, comité y pausa concentran confianza; los límites de subida son por instancia del Worker; sin auditoría externa.
 
 ### Mejoras propuestas
-- (Propuesta) Al reponer stock, considerar las ediciones hechas por la tienda (requiere redesplegar el catálogo).
-- (Propuesta) Validar `banner` en la subida y conservar todos los campos al editar.
+- (Pendiente de despliegue) Stock esperado en `updateListing`: `ToKleanCatalogV2` en `redespliegue-contratos-v2`.
+- (Propuesta) Informar en la API cuántas imágenes se filtraron y detener la edición si falta alguna.
 - (Propuesta) Activar el keeper o avisar al vendedor y comprador de los plazos.
 - (Propuesta) Evidencia con archivos en disputas, en lugar de un texto corto.
 - (Propuesta) Categoría de material reciclado en la publicación, para filtrar por material.
@@ -576,15 +572,14 @@ sequenceDiagram
 - **Implementado y desplegado** en Sepolia; `living()` del catálogo apunta a `0x4c639e4EEb96384413C2E92b03976772F4cE7221` (medido el 2027-01-01).
 - **Probado:** `test/LivingProduct.t.sol` (9 pruebas), en verde dentro de la corrida de 128.
 - **No probado en real:** no consta en esta revisión el ciclo con wallet real y QR impreso.
-- **Riesgo principal:** al completarse la venta de cualquier pasaporte, este va a `LivingProduct` **aunque la unidad no esté registrada** (`ToKleanCatalog.sol:256`). El comprador no recibe nada y, sin QR en el paquete, no puede reclamar. El fabricante puede registrar después una llave propia (`LivingProduct.sol:80`) y quedarse con el 100 %. La publicación no lo impide ni lo avisa.
-- **Textos que no coinciden con el comportamiento:** la interfaz dice que el pasaporte "viaja contigo" o "viaja al comprador" (`toklean-front/src/locales/es.json:558` y `:700`), pero queda en custodia y el comprador recibe participaciones solo si reclama.
+- **Riesgo principal:** el catálogo actual entrega el pasaporte a `LivingProduct` aunque la unidad no esté registrada, y entonces el comprador no puede reclamar. **Mitigado** en la web: no deja publicar ni comprar sin unidad activada, relee el estado antes de firmar, señala al fabricante lo vendido sin activar e informa al comprador. Los controles son de interfaz; la corrección en contrato (`ToKleanCatalogV2`) está en `redespliegue-contratos-v2`, sin desplegar.
 - Si la tienda no es el fabricante, depende de que este haya activado la unidad y entregado el QR.
 - El pasaporte queda custodiado para siempre: no hay función para sacarlo, por lo que no puede revenderse por el catálogo. La reventa es de participaciones, fuera del escrow.
 - El mismo pasaporte puede tener además una edición `ProductNFT`: son registros distintos cuyas cifras no deben sumarse.
 
 ### Mejoras propuestas
-- (Propuesta) Impedir publicar o comprar un pasaporte sin unidad registrada, al menos en la interfaz; en contrato requiere redespliegue.
-- (Propuesta) Corregir los textos de entrega del pasaporte.
+- (Pendiente de despliegue) Destino del pasaporte fijado al publicar: `ToKleanCatalogV2` en `redespliegue-contratos-v2`.
+- (Decisión del usuario, N2) Si una tienda puede elegir la entrega directa al comprador de una unidad ya registrada; hoy siempre va a `LivingProduct`. Opciones en el `design.md` de `redespliegue-contratos-v2`.
 - (Propuesta) Reclamo ligado al pedido, o reemplazo de llave antes de la venta.
 - (Propuesta) Eventos de recuperación respaldados por un gestor o verificador distinto del productor.
 
@@ -841,17 +836,17 @@ Otras reglas: 3 impugnaciones máximo por pasaporte; la ventana de emisión es f
 - **Sin uso real:** al 2027-01-01 hay una versión de reglas y el ranking está vacío. El ciclo atestar, impugnar, finalizar no se ejerció con datos productivos.
 - **Sin interfaz:** `attest`, `challenge`, `voidAttestation`, `finalize`, `claimRec` y `publish` solo se invocan fuera de la web.
 - No se restan puntos si un pasaporte se revoca después de finalizar; no hay tope por productor y época ni control de cuentas vinculadas.
-- El documento de la versión 1 es un enlace de GitHub a `docs/COMUNIDAD.md` (no IPFS), documento que se describe como propuesta no implementada; ningún componente verifica que su contenido coincida con `docHash`.
-- La API informa estado nulo para una atestación anulada (`Voided`), mientras el contrato la deja `Revoked`.
-- El ranking no excluye las cuentas de prueba de `HIDDEN_ACCOUNTS`.
+- El documento de la versión 1 es un enlace de GitHub a `docs/COMUNIDAD.md` fijado a un commit (no IPFS), que debe seguir existiendo. La página permite comprobar su contenido contra `docHash`, a pedido.
+- Una atestación anulada (`Voided`) aparece como `voided` ("Anulada") en la API y la web; el contrato la guarda como `Revoked`.
+- El ranking excluye las cuentas de `HIDDEN_ACCOUNTS` antes de numerar; sus puntos on-chain se siguen consultando por dirección.
 - Las insignias son solo visuales y sus umbrales (1 a 10.000) están en unidades on-chain: un producto de 1 kg reciclado al tope (2.000) ya alcanza la tercera.
 - Historial limitado a 5.000 logs por contrato; superado, `truncated` avisa y el ranking puede quedar incompleto.
 
 ### Mejoras propuestas
-- (Propuesta) Documento de reglas propio en IPFS, con fórmula y fuentes, y verificación del hash en el backend.
+- (Propuesta) Documento de reglas propio en IPFS, con fórmula y fuentes.
 - (Propuesta) Pasar `GOVERNOR_ROLE` a Timelock antes de dar valor económico a los puntos.
 - (Propuesta) Pantallas de atestador, impugnador y productor con subida de evidencia.
-- (Propuesta) Corregir el estado `Voided`, filtrar cuentas de prueba y mostrar puntos divididos por la escala del documento.
+- (Propuesta) Mostrar puntos divididos por la escala del documento.
 - (Propuesta) Factores por material con fuente pública antes de publicar una versión 2.
 
 ## Mapa del reciclaje
@@ -989,9 +984,9 @@ sequenceDiagram
 | `/admin/factores` | factores de energía |
 | `/admin/comercios` | colas de comercios |
 | `/admin/roles` | conceder, revocar, renunciar |
-| `/admin/pausas` | 8 contratos pausables y pausa de gobernanza |
+| `/admin/pausas` | 9 contratos pausables (incluido `ProductNFT`) y pausa de gobernanza |
 | `/admin/comunidad` | `resetChallenges`, `pardon` |
-| `/admin/parametros` | comisiones, plazos, tesorería, tokens, faucet, disputas |
+| `/admin/parametros` | comisiones, plazos, tesorería, tokens, faucet, disputas; recompensa y fondo de `ProductNFT`; factores de CO2e estimado de `ProductImpact` |
 | `/admin/certificaciones` | revisión de declaraciones (firma, sin transacción) |
 
 ### Datos y componentes
@@ -1013,14 +1008,13 @@ sequenceDiagram
 - `MERCHANT_ADMIN`, `VERIFIER` y el revisor de declaraciones son controles del protocolo, no una certificación ante la autoridad.
 
 ### Estado y límites
-- **Implementado:** panel por roles y controles previos a la firma.
-- **Fuera del panel:** `RuleBook.publish`, `attest`, `challenge`, certificación y verificación con evidencia, `cancel` de gobernanza, `setCriteria`, `mintBatch`, y **todo `ProductNFT` y `ProductImpact`** (pausa, `setRewardShare`, `withdrawFund`, `setCo2eFactor`).
+- **Implementado:** panel por roles y controles previos a la firma, también para `ProductNFT` y `ProductImpact`. Las firmas reales de esas acciones no se han probado.
+- **Fuera del panel:** `RuleBook.publish`, `attest`, `challenge`, certificación y verificación con evidencia, `cancel` de gobernanza, `setCriteria` y `mintBatch`.
 - El listado de titulares solo consulta cuentas conocidas; el mapa cuenta a rol viaja en el bundle (aceptable solo en testnet).
 - Custodia en EOA, sin multisig ni Timelock: concentración de poder en la cuenta admin.
 - Sin CSP.
 
 ### Mejoras propuestas
-- (Propuesta) Añadir `ProductNFT` y `ProductImpact` a los destinos del panel, en especial la pausa.
 - (Propuesta) Safe y Timelock antes de cualquier entorno con valor.
 - (Propuesta) Indexar `RoleGranted` y `RoleRevoked` de todos los contratos y mostrar titulares reales.
 - (Propuesta) Registrar la evidencia de autorización sanitaria al conceder roles de gestor.
@@ -1085,7 +1079,8 @@ flowchart LR
 | Evidencia | 7 tipos, 10 MB por defecto |
 | Firma de subida (Worker) | SHA-256 y tipo, tolerancia 5 min |
 | Autorización de evidencia | hasta 1 h, reutilizable |
-| Cupo de subidas (Worker) | 60 por hora por cuenta, 1.200 globales, por instancia |
+| Cupo de subidas (Worker), por hora e instancia | 60 por cuenta, 180 por red, 180 rechazos por red, 1.200 en total |
+| Cupo de evidencias (Pages), por hora e instancia | 60 por cuenta, 300 por red, 120 rechazos por red, 1.000 en total |
 
 - Errores: `{error:{code,message}}`; CORS limitado a `toklean.cl`, `www` y `toklean-front.pages.dev`.
 - El hash on-chain de metadata es el **keccak256 de la URI**; la integridad del contenido la aporta el CID de IPFS. En evidencias, el hash registrado es el del documento.
@@ -1103,34 +1098,44 @@ flowchart LR
 - El índice de logs es de solo avance: añadir un contrato exige rebobinar el cursor; no corrige reorganizaciones más profundas que 2 bloques.
 - Si un contrato supera 5.000 logs, el cliente vuelve a la cadena, donde el historial puede estar podado.
 - `POST /v1/sync` no exige autenticación ni límite (las llamadas concurrentes se agrupan).
-- Queda pendiente endurecer los límites de las rutas de subida; el detalle se gestiona fuera del repositorio público.
-- Varios mensajes (modal de wallet no disponible, errores de API y de subida) están solo en español.
+- Los límites de subida cuentan en memoria y por instancia: reducen el abuso, no fijan un total global. Falta una regla de límite en Cloudflare, que configura el usuario.
+- Los errores propios, de la API y de subida se muestran en español o inglés según su código; los de la wallet y las bibliotecas se muestran como llegan.
 - La insignia de red muestra la red configurada, no la de la wallet.
 
 ### Mejoras propuestas
 - (Propuesta) Paginación por bloque en `/v1/logs`.
 - (Propuesta) Salud calculada desde el índice persistido y alerta de atraso.
-- (Propuesta) Traducir los mensajes fijos y añadir CSP en modo informe.
+- (Propuesta) Añadir CSP en modo informe.
 
 ## Backlog propuesto (priorizado)
 
-Hallazgos de la documentación del 2027-01-01. Ninguno está aprobado ni corregido; cada uno debe pasar por una propuesta en `openspec/changes/`. Las prioridades son una sugerencia.
+Hallazgos de la documentación del 2027-01-01 y su estado tras la publicación de ese día. **Resuelto:** corregido y publicado. **Mitigado:** la web avisa o lo impide, pero el contrato desplegado no cambia hasta desplegar `redespliegue-contratos-v2`, que requiere otra aprobación. Ningún flujo nuevo se ha probado todavía con wallet real.
 
-| N.º | Prioridad | Qué | Capítulo | Agente |
+| N.º | Prioridad | Qué | Estado | Dónde |
 |---|---|---|---|---|
-| B1 | Alta | Un pasaporte vendido sin unidad viva registrada queda en `LivingProduct` sin participaciones para el comprador | Producto vivo | experto-circular, frontend, contratos |
-| B2 | Alta | Textos que dicen que el pasaporte viaja al comprador, cuando queda en custodia | Producto vivo | frontend |
-| B3 | Alta | La exigencia de comité depende de la categoría que declara el proponente | Token y gobernanza | contratos (redespliegue) |
-| B4 | Alta | `/admin` no incluye `ProductNFT` ni `ProductImpact` (tampoco su pausa) | Administración | frontend |
-| B5 | Media | El contador de material reciclado y su CO2e suman lotes sin verificar o rechazados | Impacto | frontend |
-| B6 | Media | Árboles, lotes y limpiezas admiten registrar dos veces la misma evidencia | Impacto | contratos |
-| B7 | Media | El hash de una idea cambia aunque el contenido sea el mismo, así que no prueba anterioridad desde la web | Impacto | frontend |
-| B8 | Media | Al mostrar propuestas y evidencias no se compara el contenido de IPFS con el hash on-chain | Token, Impacto | frontend |
-| B9 | Media | El ranking no excluye `HIDDEN_ACCOUNTS`; una atestación anulada aparece sin estado | Comunidad | backend |
-| B10 | Media | Editar una publicación pierde imágenes, condición, CO2e y certificaciones | Marketplace | frontend |
-| B11 | Media | El documento de reglas v1 es una propuesta en GitHub y nadie verifica su `docHash`; `docs/COMUNIDAD.md` y `docs/WALLETS.md` dicen que los contratos comunitarios no están desplegados | Comunidad | experto-circular |
-| B12 | Baja | Stock inflado al reponer tras editarlo; el retiro no muestra POR; `banner` sin validar en la subida | Marketplace | frontend, backend, contratos |
-| B13 | Baja | Textos solo en español en la conexión de wallet y errores | Plataforma | frontend |
-| B14 | Operativa | No consta que alguna cuenta conocida tenga `VERIFIER_ROLE` en árboles, ideas o limpiezas, ni `ORGANIZER_ROLE` | Impacto | wallets |
+| B1 | Alta | Pasaporte vendido sin unidad viva registrada | Mitigado | `entrega-producto-vivo`; contrato en V2 |
+| B2 | Alta | Textos que decían que el pasaporte viaja al comprador | Resuelto | `entrega-producto-vivo` |
+| B3 | Alta | Exigencia de comité según la categoría declarada | Mitigado | `integridad-evidencias-gobernanza`; contrato en V2 |
+| B4 | Alta | `/admin` sin `ProductNFT` ni `ProductImpact` | Resuelto | `admin-y-ranking` |
+| B5 | Media | Contador de material reciclado con lotes sin procesar o rechazados | Resuelto | `integridad-evidencias-gobernanza` |
+| B6 | Media | Evidencia repetida en árboles, lotes y limpiezas | Mitigado en árboles y lotes (aviso); las limpiezas no tienen pantalla | `integridad-evidencias-gobernanza`; contrato en V2 |
+| B7 | Media | Hash de idea no reproducible | Resuelto | `integridad-evidencias-gobernanza` |
+| B8 | Media | Contenido de IPFS sin comparar con el hash on-chain | Resuelto | `integridad-evidencias-gobernanza` |
+| B9 | Media | Cuentas ocultas en el ranking y estado de atestación anulada | Resuelto | `admin-y-ranking` |
+| B10 | Media | La edición de una publicación perdía datos | Resuelto, salvo P1 | `marketplace-edicion-idioma` |
+| B11 | Media | Documento de reglas sin comprobar y estado de despliegue desactualizado en `docs/` | Resuelto | `integridad-evidencias-gobernanza` |
+| B12 | Baja | Stock tras editar; retiro en POR; `banner` sin validar | POR y `banner`, resueltos; stock, mitigado | `marketplace-edicion-idioma`; contrato en V2 |
+| B13 | Baja | Errores solo en español | Resuelto | `marketplace-edicion-idioma` |
+| B14 | Operativa | Sin `VERIFIER_ROLE` en árboles, ideas y limpiezas, ni `ORGANIZER_ROLE` | Pendiente: cuatro firmas del admin | `docs/WALLETS.md` |
 
-Además hay un punto de seguridad sobre las rutas de subida que se gestiona fuera del repositorio público.
+El punto reservado sobre las rutas de subida quedó atendido con los límites de `endurecer-subidas`; lo complementa P2.
+
+### Pendientes abiertos
+
+| N.º | Qué | Responsable |
+|---|---|---|
+| P1 | Editar una publicación puede perder imágenes adicionales que la API filtró por su origen, sin aviso | backend, frontend |
+| P2 | Regla de límite de peticiones en Cloudflare para las rutas de subida | usuario, `deploys` |
+| P3 | Decisión N2: permitir o no la entrega directa al comprador de una unidad ya registrada | usuario |
+| P4 | Aprobar y planificar el despliegue de `redespliegue-contratos-v2`, incluido el cierre de la V1 | usuario, `deploys`, `wallets` |
+| P5 | Prueba con wallet real de los flujos publicados y de una subida normal en cada ruta | usuario, `qa` |
