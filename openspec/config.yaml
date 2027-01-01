@@ -1,0 +1,16 @@
+schema: spec-driven
+
+context: |
+  Language: es
+  All artifacts must be written in es.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+  ToKlean: contratos Solidity inmutables (Sepolia), backend TypeScript en Cloudflare Worker + D1, frontend React (repo toklean-front).
+  openspec/specs describe solo comportamiento implementado y verificado en el código; lo no implementado va en openspec/changes.
+
+rules:
+  proposal:
+    - Incluye justificación de negocio, material o residuo afectado, relación con la Ley REP (si la hay) y lo que queda fuera.
+  design:
+    - Indica si requiere contratos nuevos (los desplegados no se editan), migración de datos y amenazas a revisar.
+  tasks:
+    - Agrupa las tareas por agente (contratos, backend, frontend, ciberseguridad, qa, deploys) y termina con la verificación de cada escenario.

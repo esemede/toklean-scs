@@ -59,3 +59,15 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
       - name: End-to-end (anvil + deploy scripts + backend)
         run: pnpm test:e2e
+
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Especificación OpenSpec válida
+        run: npx -y @fission-ai/openspec@2.5.0 validate --all --strict
+        env:
+          OPENSPEC_TELEMETRY: "0"

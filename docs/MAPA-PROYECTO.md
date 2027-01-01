@@ -17,6 +17,9 @@ Generado con apoyo de `graphify` (2026-12-29: scs 3.048 nodos, front 1.780) y re
 | Diseño, movimiento, conexión de wallet | — | — | `components/{ui,page,motion,Layout}/`, `config/appkit.ts`, `front:../functions/_middleware.ts` | front `docs/DISENO-UX.md` |
 | Despliegue y CI | `script/`, `deployments/` | `backend/scripts/{deploy-testnet,deploy-worker,check-alignment}.ts`, `.github/workflows/` | Cloudflare Pages desde `main` | `docs/GUIA-PROYECTO.md` §11b |
 
+## Especificación por capacidad (`openspec/specs/`)
+`token-gobernanza`, `impacto-nft`, `pasaporte-energia`, `marketplace`, `producto-vivo`, `nft-producto-qr`, `boveda-produccion-resenas`, `comunidad`, `mapa-reciclaje`, `administracion-roles`, `plataforma-web`. Justificación y funcionamiento: `docs/DOCUMENTO-TECNICO.md` (dueño: `experto-circular`).
+
 ## Núcleos (más conectados en el grafo: cambiar aquí tiene más alcance)
 - Contratos: `ToKleanMarketplace`, `ToKleanCatalog`, `ImpactLedger`, `ToKleanGovernance`, `RecyclingBatchNFT`, `ProductImpact`, `ProductNFT`, `CircularProductNFT`, `ToKleanStaking`.
 - Frontend: `components/ui/button.tsx`, `Badge`, `PageShell`, `Input`.

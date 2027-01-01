@@ -1,11 +1,12 @@
 # Equipo de agentes de ToKlean
 
-Diez agentes de Claude Code (subagentes) con contexto común y un rol definido cada uno. Viven en `.claude/agents/` de **ambos** repositorios
+Once agentes de Claude Code (subagentes) con contexto común y un rol definido cada uno. Viven en `.claude/agents/` de **ambos** repositorios
 (`toklean-scs` y `toklean-front`) y son idénticos: se generan desde una sola fuente (`toklean-scs/scripts/gen-agents/`, con el contexto común en `shared.md`). Si cambias uno, edita la fuente, regenera y copia el resultado a los dos repositorios.
 
 | Agente | Qué hace | Puede escribir | Modelo |
 |---|---|---|---|
 | `orquestador` | Planifica, ordena dependencias entre áreas y fija criterios de "hecho" | No | opus |
+| `experto-circular` | Economía circular, Ley REP, logística y materiales; especificación (`openspec/`) y documento técnico | Especificación y docs | opus |
 | `wallets` | Roles on-chain, direcciones y custodia de secretos por entorno (`docs/WALLETS.md`) | Solo docs | opus |
 | `contratos` | Solidity/Foundry: diseño, pruebas, tamaño y gas, ABIs | Sí | opus |
 | `backend` | Indexador, API, Worker/D1, metadatos, `/v1/logs` | Sí | sonnet |
@@ -35,9 +36,11 @@ Diez agentes de Claude Code (subagentes) con contexto común y un rol definido c
 | Claves | Cuenta de despliegue dedicada, solo en la máquina del usuario | Hardware wallet + Safe multisig + Timelock |
 | Aprobación | El usuario, por despliegue | El usuario + firmantes del Safe + auditoría externa |
 
-## Orden típico de una funcionalidad con contrato nuevo
-`contratos` (código + pruebas + ABIs) → `ciberseguridad` (revisión) → `backend` (eventos/API) → `frontend` (UI) → `qa` (verifica todo) →
-`wallets` (roles) → `deploys` (contratos → Worker → frontend) → `qa` (humo en la red) → `orquestador` actualiza `CONTEXT.md`.
+## Orden típico de una funcionalidad (guiado por especificación)
+`experto-circular` (propuesta en `openspec/changes/`) → **usuario aprueba** → `contratos` → `backend` → `frontend` → `ciberseguridad` → `qa` (cada escenario con evidencia) →
+`wallets` (roles) → `deploys` (contratos → Worker → frontend) → `qa` (humo en la red) → `experto-circular` (`openspec archive` y documento técnico) → `orquestador` actualiza `CONTEXT.md`.
+
+Los hallazgos vuelven hacia atrás: error de código → su autor; especificación ambigua o imposible → `experto-circular`. Nunca queda código y especificación en desacuerdo.
 
 ## Reglas que nunca se rompen
 Sin secretos en chats/código/logs · sin edición de contratos desplegados · sin despliegue sin aprobación · sin "listo" sin evidencia ·
