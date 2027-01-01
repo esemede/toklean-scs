@@ -304,7 +304,7 @@ El fabricante también puede consumir desde `Procesado` si es dueño del lote. `
   - Sin unicidad de evidencia en árboles, lotes ni limpiezas: el mismo árbol puede registrarse varias veces.
   - La "prueba de anterioridad" de ideas es débil desde la web: el hash cubre un JSON con actor y fecha, así que el mismo contenido genera hashes distintos.
   - La interfaz enlaza evidencias sin comparar su hash con el on-chain.
-  - La subida a IPFS acepta cualquier wallet y no tiene límite de frecuencia (costo y abuso de Pinata).
+  - Los límites de la subida a IPFS están pendientes de endurecer; el detalle se gestiona fuera del repositorio público.
   - Los contadores suman el peso declarado, incluso de lotes no verificados o rechazados; los árboles plantados incluyen pendientes y rechazados.
   - Rechazar un lote no descuenta `processedGramsByMaterial` ni `verifiedGramsByCollector`.
   - El CO2e del panel usa factores por material sin verificar (`services/impact.ts`): siempre "estimado".
@@ -315,7 +315,7 @@ El fabricante también puede consumir desde `Procesado` si es dueño del lote. `
 - (Propuesta) Contadores basados en peso aceptado por un tercero, excluyendo rechazados.
 - (Propuesta) Hash de contenido determinista para ideas (sin actor ni fecha) y detección de hashes de foto repetidos.
 - (Propuesta) Pantallas de custodia, limpiezas y curaduría; asignar verificadores en los contratos reutilizados.
-- (Propuesta) Cuota por wallet en la subida y verificación de hash al mostrar evidencia.
+- (Propuesta) Verificación de hash al mostrar evidencia.
 - (Propuesta) Consolidar los materiales del lote con la taxonomía del mapa.
 
 ## Pasaporte de producto y energía (CircularProductNFT, EnergyFactors)
