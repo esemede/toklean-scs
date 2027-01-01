@@ -1,7 +1,7 @@
 # Tasks
 
 ## 0. Decisiones previas
-- [ ] 0.1 Usuario: aprobar la propuesta y resolver las decisiones pendientes de `design.md`.
+- [x] 0.1 Usuario: aprobada con las opciones recomendadas (fases 1 y 2, en la rama, sin desplegar). Árbitros y N2 se deciden antes de desplegar.
 - [ ] 0.2 `cumplimiento`: leer el texto vigente de las fuentes citadas, validar la lista de artículos prohibidos, los avisos y la retención de datos; preparar las preguntas para el abogado.
 
 ## 1. Fase 1 · contratos
