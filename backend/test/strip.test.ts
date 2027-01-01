@@ -14,6 +14,7 @@ const jpeg = Uint8Array.from([
   ...segment(0xe1, exif),
   ...segment(0xe1, bytes('http://ns.adobe.com/xap/1.0/\0<gps/>')),
   ...segment(0xfe, bytes('comentario privado')),
+  ...segment(0xf7, bytes('segmento-raro')),
   ...segment(0xdb, [0, 1, 2]),
   ...segment(0xda, [1, 2, 3]),
   9, 0xff, 0x00, 7, 0xff, 0xd0, 5,
@@ -28,7 +29,7 @@ describe('stripImageMetadata', () => {
   it('JPEG: quita EXIF, XMP, comentarios y lo que sigue al final; conserva la orientación', () => {
     const r = stripImageMetadata(jpeg, 'image/jpeg')!;
     expect(r.hadExif).toBe(true);
-    for (const s of ['GPS', '<gps/>', 'comentario', 'basura']) expect(has(r.bytes, s)).toBe(false);
+    for (const s of ['GPS', '<gps/>', 'comentario', 'basura', 'raro']) expect(has(r.bytes, s)).toBe(false);
     expect(has(r.bytes, 'JFIF')).toBe(true);
     expect(has(r.bytes, 'Exif')).toBe(true);
     expect([...r.bytes.slice(-9)]).toEqual([9, 0xff, 0x00, 7, 0xff, 0xd0, 5, 0xff, 0xd9]);
@@ -48,6 +49,13 @@ describe('stripImageMetadata', () => {
     const r = stripImageMetadata(webp([...webpChunk('VP8X', [0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0]), ...webpChunk('VP8 ', [1, 2, 3]), ...webpChunk('EXIF', bytes('GPS')), ...webpChunk('XMP ', bytes('<x/>'))]), 'image/webp')!;
     expect(r.hadExif).toBe(true);
     expect(r.bytes).toEqual(webp([...webpChunk('VP8X', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), ...webpChunk('VP8 ', [1, 2, 3])]));
+  });
+
+  it('WebP animado: filtra también dentro de cada cuadro', () => {
+    const header = Array<number>(16).fill(0);
+    const frame = (inner: number[]) => webpChunk('ANMF', [...header, ...inner]);
+    const r = stripImageMetadata(webp(frame([...webpChunk('VP8 ', [1, 2]), ...webpChunk('XXXX', bytes('GPS'))])), 'image/webp')!;
+    expect(r.bytes).toEqual(webp(frame(webpChunk('VP8 ', [1, 2]))));
   });
 
   it('rechaza archivos truncados o ilegibles', () => {

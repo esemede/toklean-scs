@@ -1,4 +1,7 @@
 /** AES-256-GCM del canal privado (WebCrypto), con clave propia `TRADE_DATA_KEY` y cada cifrado atado a su contexto. */
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { vaultKeyId as keyIdOf } from '../vault/crypto.ts';
 
 export interface Sealed {
@@ -27,12 +30,20 @@ export const fromBase64 = (s: string): Uint8Array<ArrayBuffer> => {
 export class TradeCipher {
   private readonly keys = new Map<string, Promise<CryptoKey>>();
   private readonly keyId: string;
+  /** Subclave para huellas (no reutiliza la de AES tal cual). */
+  private readonly macKey: Uint8Array;
 
   constructor(current: Uint8Array<ArrayBuffer>, previous?: Uint8Array<ArrayBuffer> | null) {
     this.keyId = keyIdOf(current);
+    this.macKey = hmac(sha256, current, utf8ToBytes('toklean.fingerprint'));
     for (const raw of [current, previous]) {
       if (raw) this.keys.set(keyIdOf(raw), crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));
     }
+  }
+
+  /** HMAC-SHA256 en hex: sin la clave no se puede comprobar de qué valor salió. */
+  fingerprint(value: string): string {
+    return bytesToHex(hmac(sha256, this.macKey, utf8ToBytes(value.toLowerCase())));
   }
 
   async seal(plain: Uint8Array, context: string): Promise<Sealed> {

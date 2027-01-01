@@ -281,11 +281,11 @@ Las peticiones "sin cuerpo" no envían cuerpo ni línea `sha256`. Errores comune
 | Ruta | Quién | Cuerpo | Respuesta / errores |
 |---|---|---|---|
 | `GET /v1/compraventa/rules` | público | — | `{ version, date, prohibited: [{ id, es, en }], policy: { es, en } }` |
-| `POST /v1/moderation/listings/{id}/reports` (`report.submit`) | cualquier wallet | `{ category, text? }` (text ≤500) | 201 `{ ok }`; 409 `already_reported`, 403 `self_review`, 404 |
+| `POST /v1/moderation/listings/{id}/reports` (`report.submit`) | cualquier wallet | `{ category, text? }` (text ≤500) | 201 `{ ok }`; 409 `already_reported`, 403 `self_review`, 404, 503 sin `TRADE_DATA_KEY` |
 | `POST /v1/moderation/queue` (`moderation.queue`) | `MERCHANT_ADMIN_ROLE` o admin del registro | — | `{ items: [{ listingId, status, reports, categories, details: [{ category, text, createdAt }], terms, appeal: { text, decisionId } \| null }] }`; 403 `not_moderator` |
 | `POST /v1/moderation/listings/{id}` (`moderation.decide`) | `MERCHANT_ADMIN_ROLE` | `{ action: "hide"\|"show", category, reason (1-300, sin datos personales), metadataHash }` | 201; 403 `not_moderator`/`self_review`, 409 `metadata_changed` |
 | `POST /v1/moderation/listings/{id}/appeal` (`moderation.appeal`) | vendedor | `{ text (1-500) }` | 201; 403 `not_seller`, 409 `not_hidden`/`already_appealed` |
-| `POST /v1/moderation/listings/{id}/appeal/resolve` (`moderation.resolve`) | otro moderador o admin | `{ action, reason, metadataHash }` | 201; 403 `same_reviewer`/`self_review`/`not_moderator`, 409 `no_open_appeal` |
+| `POST /v1/moderation/listings/{id}/appeal/resolve` (`moderation.resolve`) | otro moderador o admin | `{ action, reason, metadataHash, category? }` (sin `category` se hereda la de la decisión apelada) | 201; 403 `same_reviewer`/`self_review`/`not_moderator`, 409 `no_open_appeal` |
 | `GET /v1/moderation/log?limit` | público | — | `{ items: [{ listingId, kind: "decision"\|"appeal", action, category, reason, moderator, createdAt }], suspended: [{ address, reasonURI }] }` |
 
 Categorías (denuncia y decisión): `prohibited`, `stolen_or_fake`, `misleading`, `personal_data`, `other`.
@@ -315,15 +315,15 @@ Referencias en la cadena: `markShipped(id, "toklean:entrega/<id>")`, `openDisput
 Cada quien recibe lo de la **contraparte** (el árbitro, todo). 403 `not_party`/`no_open_dispute`, 409 `record_closed` (pedido terminado), 404.
 `GET /v1/private/orders/{id}/access` → `{ items: [{ account, at }] }` (lecturas del árbitro).
 `POST /v1/private/orders/{id}/erase` (`order.erase`, sin cuerpo): borra lo que escribió el firmante; sólo con el pedido terminado y sin disputa (si no, 409 `record_open`).
-Errores de escritura: 403 `not_party`/`not_buyer`/`not_seller`, 409 `invalid_state`.
+Errores de escritura: 403 `not_party`/`not_buyer`/`not_seller`, 409 `invalid_state`, 409 `already_submitted` (cada dato se guarda una vez; repetir `delivery` o `tracking` también da 409).
 
 ### Operaciones P2P (rutas iguales con `trades`)
-- `POST /v1/p2p/payout` (`payout.create`, sin cuerpo) → `{ commitment, salt, data }`. `data` es la cadena JSON exacta (claves ordenadas) `{"account":…,"bank":…,"chainId":…,"contract":"<P2PEscrow en minúsculas>","holder":…,"seller":"<vendedor en minúsculas>","simulated":true}`; `commitment = keccak256(concat(salt, utf8(data)))`. La web comprueba el hash **y que `chainId`, `contract` y `seller` sean los de la oferta u operación** (si no, ocultar los datos y ofrecer cancelar), y usa `commitment` en `createOffer` (venta) o `takeOffer` (compra). Se borra si en 7 días no aparece en la cadena.
+- `POST /v1/p2p/payout` (`payout.create`, sin cuerpo) → `{ commitment, salt, data }`. `data` es la cadena JSON exacta (claves ordenadas) `{"account":…,"bank":…,"chainId":…,"contract":"<P2PEscrow en minúsculas>","holder":…,"seller":"<vendedor en minúsculas>","simulated":true}`; `commitment = keccak256(concat(salt, utf8(data)))`. La web comprueba el hash **y que `chainId`, `contract` y `seller` sean los de la oferta u operación** (si no, ocultar los datos y ofrecer cancelar), y usa `commitment` en `createOffer` (venta) o `takeOffer` (compra). Se borra si en 7 días no aparece en la cadena. Máx. 5 sin usar por wallet: 409 `too_many_payouts`.
 - `POST /v1/private/trades/{id}/transfer` (`trade.write`): comprador, operación `AwaitingPayment`. Cuerpo `{ "case": "correct"|"partial"|"third_party"|"no_credit"|"reversed", "operationNumber"?: "…" }` → `{ operationNumber, commitment, salt, data }` (data = comprobante JSON exacto); usar `commitment` en `markPaid`. Máx. 3 por operación (409 `too_many_transfers`). `operationNumber` de otra operación: 409 `receipt_reused`.
 - `POST /v1/private/trades/{id}` (`trade.write`): `{ "type": "evidence", "text" }` en disputa, e imágenes en `/evidence/{n}`. `{ "type": "payout" }` siempre responde 409 `payout_locked`.
 - `POST /v1/private/trades/{id}/read` (`trade.read`) → `{ role, status, code, payout: { commitment, salt, data }|null, payer: { holder }|null, receipts: [{ operationNumber, commitment, salt, data }], evidence: […] }`.
   - `cancelExpired` tiene además 30 min de gracia en el contrato, pero la web deja de invitar a pagar en `deadline`.
-  - Comprador: `payout` (oculto si venció el plazo sin pagar) y sus `receipts`. Vendedor: `payer` (titular declarado) y `receipts`. Árbitro (en disputa; el de escalamiento sólo pasado `deadline`): todo.
+  - Comprador: `payout` (oculto si venció el plazo sin pagar) y sus `receipts`. Vendedor: `payer` (titular declarado) y `receipts`. Árbitro (en disputa y con `rulesFrom` ya cumplido; el de escalamiento sólo pasado `deadline`): todo.
   - La web **debe** comparar `keccak256(salt‖data)` con `payoutCommitment` de la cadena antes de mostrar la cuenta, y `receiptCommitment` con el comprobante.
 - `POST /v1/private/bank/statement` (`bank.read`, sin cuerpo) → `{ simulated: true, account: {holder,bank,account}, entries: [{ tradeId, operationNumber, code, from, clp, at, kind: "credit"|"reversal" }] }`. La reversa aparece 120 s después del abono; `no_credit` no aparece.
 
@@ -351,4 +351,4 @@ Errores de escritura: 403 `not_party`/`not_buyer`/`not_seller`, 409 `invalid_sta
 - `/v1/reviews*` usa el catálogo activo.
 
 ## Retención
-Datos de pedidos y operaciones: borrado 30 días después de terminar (180 si hubo disputa); nunca más de 365 días desde que se guardaron. Datos de cobro sin usar: 7 días. Texto e identidad de denunciantes: 180 días. Registro de accesos: 365 días. Cloudflare D1 conserva copias recuperables (Time Travel: 7 días en plan gratuito, 30 en pago): el aviso debe decirlo.
+Datos de pedidos y operaciones: borrado 30 días después de terminar (180 si hubo disputa); nunca más de 365 días desde que se guardaron. Datos de cobro sin usar: 7 días. Texto y wallet de denunciantes: 180 días (queda un HMAC con clave, para no aceptar denuncias repetidas: es seudónimo, no anónimo, para quien tenga la clave). Relatos e imágenes cuentan como disputa. Registro de accesos: 365 días. Cloudflare D1 conserva copias recuperables (Time Travel: 7 días en plan gratuito, 30 en pago): el aviso debe decirlo.

@@ -71,6 +71,29 @@ export class D1ChannelStore implements ChannelStore {
     await this.db.prepare(`DELETE FROM channel_records WHERE ${w.sql}`).bind(...w.args).run();
   }
 
+  async payoutCommitments(s: Scope, author: string) {
+    const { results } = await this.db.prepare(`SELECT commitment FROM channel_records WHERE ${WHERE} AND context = 'payout' AND author = ?`).bind(s.chainId, s.contract, author).all<{ commitment: string }>();
+    return results.map((r) => r.commitment);
+  }
+
+  async hasDispute(s: Scope, context: Context, ref: number) {
+    const row = await this.db
+      .prepare(`SELECT 1 AS found FROM channel_records WHERE ${WHERE} AND context = ? AND ref = ? AND type IN ('evidence', 'image') LIMIT 1`)
+      .bind(s.chainId, s.contract, context, ref)
+      .first();
+    return row !== null;
+  }
+
+  async removeUnusedPayouts(s: Scope, before: number, keep: string[], limit: number) {
+    await this.db
+      .prepare(
+        `DELETE FROM channel_records WHERE rowid IN (SELECT rowid FROM channel_records WHERE ${WHERE} AND context = 'payout'
+         AND created_at <= ? AND commitment NOT IN (SELECT value FROM json_each(?)) LIMIT ?)`,
+      )
+      .bind(s.chainId, s.contract, before, JSON.stringify(keep), limit)
+      .run();
+  }
+
   async addOperation(s: Scope, n: string, tradeId: number) {
     const res = await this.db.prepare('INSERT OR IGNORE INTO channel_operations (chain_id, contract, operation_number, trade_id) VALUES (?, ?, ?, ?)').bind(s.chainId, s.contract, n, tradeId).run();
     return res.meta.changes === 1;
@@ -105,10 +128,12 @@ export class D1ChannelStore implements ChannelStore {
       .run();
   }
 
-  async purge(now: number, maxAge: number) {
+  async purge(now: number, maxAge: number, limit: number) {
     await this.db.batch([
-      this.db.prepare('DELETE FROM channel_records WHERE (expires_at IS NOT NULL AND expires_at <= ?) OR created_at <= ?').bind(now, now - maxAge),
-      this.db.prepare('DELETE FROM channel_access WHERE at <= ?').bind(now - maxAge),
+      this.db
+        .prepare('DELETE FROM channel_records WHERE rowid IN (SELECT rowid FROM channel_records WHERE (expires_at IS NOT NULL AND expires_at <= ?) OR created_at <= ? LIMIT ?)')
+        .bind(now, now - maxAge, limit),
+      this.db.prepare('DELETE FROM channel_access WHERE rowid IN (SELECT rowid FROM channel_access WHERE at <= ? LIMIT ?)').bind(now - maxAge, limit),
     ]);
   }
 }

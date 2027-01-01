@@ -1,5 +1,4 @@
 /** Denuncias, decisiones y apelaciones. Las decisiones son públicas; el texto y la identidad del denunciante, no. */
-import { sha256Hex } from '../metadata/schema.ts';
 import type { Scope } from '../vault/store.ts';
 
 export const REPORT_CATEGORIES = ['prohibited', 'stolen_or_fake', 'misleading', 'personal_data', 'other'] as const;
@@ -36,8 +35,8 @@ export interface Appeal {
 }
 
 export interface ModerationStore {
-  /** `false` si esa wallet ya denunció la publicación. */
-  addReport(scope: Scope, r: Report): Promise<boolean>;
+  /** `hash`: HMAC de la wallet. `false` si ya denunció la publicación. */
+  addReport(scope: Scope, r: Report, hash: string): Promise<boolean>;
   reports(scope: Scope): Promise<Report[]>;
   addDecision(scope: Scope, d: Omit<Decision, 'id'>): Promise<number>;
   /** Más recientes primero. */
@@ -46,11 +45,9 @@ export interface ModerationStore {
   addAppeal(scope: Scope, a: Appeal): Promise<boolean>;
   appeals(scope: Scope): Promise<Appeal[]>;
   resolveAppeal(scope: Scope, decisionId: number): Promise<void>;
-  /** Borra texto e identidad de las denuncias antiguas (queda la huella, para no aceptar repetidas). */
+  /** Borra texto y wallet de las denuncias antiguas (queda el HMAC, para no aceptar repetidas). */
   anonymizeReports(before: number): Promise<void>;
 }
-
-export const reporterHash = (reporter: string) => (reporter.startsWith('0x') ? sha256Hex(reporter.toLowerCase()) : reporter);
 
 const inScope = (s: Scope) => `${s.chainId}:${s.contract}`;
 
@@ -60,8 +57,7 @@ export class MemoryModerationStore implements ModerationStore {
   private readonly d: (Decision & { scope: string })[] = [];
   private readonly a: (Appeal & { scope: string })[] = [];
 
-  async addReport(scope: Scope, r: Report) {
-    const hash = reporterHash(r.reporter);
+  async addReport(scope: Scope, r: Report, hash: string) {
     if (this.r.some((x) => x.scope === inScope(scope) && x.listingId === r.listingId && x.hash === hash)) return false;
     this.r.push({ ...r, scope: inScope(scope), hash });
     return true;

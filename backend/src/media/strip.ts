@@ -76,10 +76,12 @@ function stripJpeg(b: Uint8Array): Stripped | null {
     } else if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
       const keep = (marker === 0xe0 && head.startsWith('JFIF\0')) || (marker === 0xe2 && head.startsWith('ICC_PROFILE\0')) || (marker === 0xee && head.startsWith('Adobe'));
       if (keep) {
-        parts.push(segment);
+        // JFIF puede traer una miniatura (a veces de la foto sin recortar): se deja sólo la cabecera.
+        parts.push(marker === 0xe0 && segment.length > 18 ? Uint8Array.from([0xff, 0xe0, 0, 16, ...segment.subarray(4, 16), 0, 0]) : segment);
         if (marker === 0xe0) insertAt = parts.length;
       }
-    } else {
+    } else if (marker >= 0xc0 && marker <= 0xdf && marker !== 0xd8) {
+      // Sólo lo necesario para decodificar: tablas, cabeceras de cuadro y barridos (C0-CF, DA-DF).
       parts.push(segment);
     }
     i = end;
@@ -138,6 +140,32 @@ function stripPng(b: Uint8Array): Stripped | null {
 
 const WEBP_KEEP = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
 
+const FRAME_KEEP = new Set(['ALPH', 'VP8 ', 'VP8L']);
+
+/** Cuadro de animación: 16 bytes de cabecera y sus subchunks, filtrados igual. */
+function stripFrame(data: Uint8Array): Uint8Array | null {
+  if (data.length < 16) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const parts = [data.subarray(0, 16)];
+  for (let i = 16; i + 8 <= data.length; ) {
+    const size = view.getUint32(i + 4, true);
+    if (i + 8 + size > data.length) return null;
+    const end = i + 8 + size + (size & 1);
+    if (FRAME_KEEP.has(ascii(data, i, 4))) {
+      const chunk = new Uint8Array(end - i);
+      chunk.set(data.subarray(i, i + 8 + size));
+      parts.push(chunk);
+    }
+    i = end;
+  }
+  const body = concatBytes(parts);
+  const out = new Uint8Array(8 + body.length + (body.length & 1));
+  out.set(text('ANMF'), 0);
+  new DataView(out.buffer).setUint32(4, body.length, true);
+  out.set(body, 8);
+  return out;
+}
+
 function stripWebp(b: Uint8Array): Stripped | null {
   const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
   if (b.length < 20) return null;
@@ -156,7 +184,11 @@ function stripWebp(b: Uint8Array): Stripped | null {
       const chunk = new Uint8Array(8 + size + (size & 1));
       chunk.set(b.subarray(i, i + 8 + size));
       if (type === 'VP8X' && size >= 1) chunk[8] = chunk[8]! & ~0x0c; // banderas EXIF y XMP
-      parts.push(chunk);
+      if (type === 'ANMF') {
+        const frame = stripFrame(b.subarray(i + 8, i + 8 + size));
+        if (!frame) return null;
+        parts.push(frame);
+      } else parts.push(chunk);
       if (type === 'VP8 ' || type === 'VP8L' || type === 'ANMF') hasImage = true;
     } else if (type === 'EXIF' || type === 'XMP ') hadExif = true;
     i = end;

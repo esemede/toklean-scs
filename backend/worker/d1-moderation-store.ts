@@ -1,5 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types';
-import { reporterHash, type Appeal, type Decision, type ModerationStore, type Report } from '../src/compraventa/moderation-store.ts';
+import type { Appeal, Decision, ModerationStore, Report } from '../src/compraventa/moderation-store.ts';
 import type { Scope } from '../src/vault/store.ts';
 
 interface DecisionRow {
@@ -20,10 +20,10 @@ const WHERE = 'chain_id = ? AND contract = ?';
 export class D1ModerationStore implements ModerationStore {
   constructor(private readonly db: D1Database) {}
 
-  async addReport(s: Scope, r: Report) {
+  async addReport(s: Scope, r: Report, hash: string) {
     const res = await this.db
       .prepare('INSERT OR IGNORE INTO moderation_reports (chain_id, contract, listing_id, reporter_hash, reporter, category, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(s.chainId, s.contract, r.listingId, reporterHash(r.reporter), r.reporter, r.category, r.text, r.createdAt)
+      .bind(s.chainId, s.contract, r.listingId, hash, r.reporter, r.category, r.text, r.createdAt)
       .run();
     return res.meta.changes === 1;
   }

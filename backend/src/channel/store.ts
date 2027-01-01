@@ -36,6 +36,12 @@ export interface ChannelStore {
   insert(scope: Scope, r: ChannelRecord): Promise<boolean>;
   find(scope: Scope, f: Filter): Promise<ChannelRecord[]>;
   remove(scope: Scope, f: Filter): Promise<void>;
+  /** Compromisos de los datos de cobro de una wallet (sin leer el cifrado). */
+  payoutCommitments(scope: Scope, author: string): Promise<string[]>;
+  /** Hay relato o imagen de disputa (sin leer el cifrado). */
+  hasDispute(scope: Scope, context: Context, ref: number): Promise<boolean>;
+  /** Borra, en una sentencia, hasta `limit` datos de cobro anteriores a `before` cuyo compromiso no esté en `keep`. */
+  removeUnusedPayouts(scope: Scope, before: number, keep: string[], limit: number): Promise<void>;
   /** Registra un número de operación simulado; `false` si ya existe. */
   addOperation(scope: Scope, operationNumber: string, tradeId: number): Promise<boolean>;
   operationTrade(scope: Scope, operationNumber: string): Promise<number | null>;
@@ -45,8 +51,8 @@ export interface ChannelStore {
   undated(scope: Scope, context: Context, limit: number): Promise<number[]>;
   /** Pone fecha de borrado (o sólo marca la revisión, con `null`). */
   expire(scope: Scope, context: Context, ref: number, expiresAt: number | null, now: number): Promise<void>;
-  /** Borra lo vencido, lo guardado hace más de `maxAge` y los accesos de hace más de `maxAge`. */
-  purge(now: number, maxAge: number): Promise<void>;
+  /** Borra hasta `limit` registros vencidos o guardados hace más de `maxAge`, y los accesos antiguos. */
+  purge(now: number, maxAge: number, limit: number): Promise<void>;
 }
 
 const inScope = (s: Scope) => `${s.chainId}:${s.contract}`;
@@ -86,6 +92,17 @@ export class MemoryChannelStore implements ChannelStore {
     const gone = new Set<ChannelRecord>(await this.find(scope, f));
     this.records = this.records.filter((r) => !gone.has(r));
   }
+  async payoutCommitments(scope: Scope, author: string) {
+    return (await this.find(scope, { context: 'payout', author })).map((r) => r.commitment);
+  }
+  async hasDispute(scope: Scope, context: Context, ref: number) {
+    return (await this.find(scope, { context, ref })).some((r) => r.type === 'evidence' || r.type === 'image');
+  }
+  async removeUnusedPayouts(scope: Scope, before: number, keep: string[], limit: number) {
+    const kept = new Set(keep);
+    const gone = new Set<ChannelRecord>((await this.find(scope, { context: 'payout' })).filter((r) => r.createdAt <= before && !kept.has(r.commitment)).slice(0, limit));
+    this.records = this.records.filter((r) => !gone.has(r));
+  }
   async addOperation(scope: Scope, n: string, tradeId: number) {
     const key = `${inScope(scope)}:${n}`;
     if (this.operations.has(key)) return false;
@@ -110,8 +127,9 @@ export class MemoryChannelStore implements ChannelStore {
       if (r.scope === inScope(scope) && r.context === context && r.ref === ref && r.expiresAt === null) Object.assign(r, { expiresAt, checkedAt: now });
     }
   }
-  async purge(now: number, maxAge: number) {
-    this.records = this.records.filter((r) => !(r.expiresAt !== null && r.expiresAt <= now) && r.createdAt > now - maxAge);
+  async purge(now: number, maxAge: number, limit: number) {
+    const gone = new Set(this.records.filter((r) => (r.expiresAt !== null && r.expiresAt <= now) || r.createdAt <= now - maxAge).slice(0, limit));
+    this.records = this.records.filter((r) => !gone.has(r));
     this.access = this.access.filter((a) => a.at > now - maxAge);
   }
 }

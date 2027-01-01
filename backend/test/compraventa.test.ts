@@ -131,6 +131,7 @@ let orders: Map<number, OnchainOrder>;
 let trades: Map<number, OnchainTrade>;
 let listings: Map<number, { seller: Address; metadataHash: Hex }>;
 let roles: Map<string, RoleName[]>;
+let rulesFrom: Map<string, number>;
 let tradeChain: TradeChain;
 const metadata = new Map<string, unknown>();
 
@@ -163,8 +164,10 @@ function setup(stores: { channel: ChannelStore; moderation: ModerationStore }, c
     order: async (id) => orders.get(id) ?? null,
     trade: async (id) => trades.get(id) ?? null,
     hasRole: async (r, a) => !!roles.get(a.toLowerCase())?.includes(r),
+    rulesFrom: async (a) => rulesFrom.get(a.toLowerCase()) ?? 0,
     verifySignature: async () => false,
   };
+  rulesFrom = new Map();
   const deployment = compraventaDeployment(V1)!;
   const fetchJson: JsonFetcher = async (uri) => metadata.get(uri);
   indexer = new Indexer({ chain, chainId: CHAIN_ID, startBlock: 1, snapshots: new MemorySnapshotStore(), fetchJson, policy: POLICY, compraventa: true, now: () => clock });
@@ -293,13 +296,15 @@ describe.each(STORES)('compraventa (%s)', (_name, stores) => {
     expect((await call('POST', '/v1/moderation/listings/1/appeal', seller, 'moderation.appeal', 1, { text: 'otra' })).body.error.code).toBe('already_appealed');
     const queue = await call('POST', '/v1/moderation/queue', moderator, 'moderation.queue', 0);
     expect(queue.body.items[0].appeal.text).toBe('es un juguete');
-    const resolution = { ...decision, reason: 'revisado' };
+    // El cuerpo exacto que envía la web (toklean-front, `tradeApi.resolveAppeal`): sin `category`.
+    const resolution = { action: 'show', reason: 'revisado', metadataHash: hash };
     expect((await call('POST', '/v1/moderation/listings/1/appeal/resolve', moderator, 'moderation.resolve', 1, resolution)).body.error.code).toBe('same_reviewer');
     expect((await call('POST', '/v1/moderation/listings/1/appeal/resolve', admin, 'moderation.resolve', 1, resolution)).status).toBe(201);
     expect((await get('/v1/listings')).body.items).toHaveLength(1);
 
     const log = (await get('/v1/moderation/log')).body;
     expect(log.items).toHaveLength(3);
+    expect(log.items[0]).toMatchObject({ kind: 'appeal', category: 'misleading', reason: 'revisado' });
     expect(JSON.stringify(log)).not.toContain('no es lo que dice');
     expect(JSON.stringify(log).toLowerCase()).not.toContain(other.address.toLowerCase());
     await moderation.anonymizeReports(clock + 1);
@@ -352,6 +357,7 @@ describe.each(STORES)('compraventa (%s)', (_name, stores) => {
     expect((await write(other, { type: 'delivery' })).body.error.code).toBe('not_party');
     expect((await write(seller, { type: 'delivery' })).body.error.code).toBe('not_buyer');
     const delivery = await write(buyer, { type: 'delivery' });
+    expect((await write(buyer, { type: 'delivery' })).body.error.code).toBe('already_submitted');
     expect(delivery.body.data.simulated).toBe(true);
     expect((await read(seller)).body.delivery).toEqual(delivery.body.data);
     expect((await read(buyer)).body.delivery).toBeNull();
@@ -401,6 +407,56 @@ describe.each(STORES)('compraventa (%s)', (_name, stores) => {
     orders.get(1)!.status = 'completed';
     expect((await erase()).status).toBe(200);
     expect(await channel.find(scope, { context: 'order', ref: 1 })).toHaveLength(0);
+  });
+
+  it('borrado primero, pasos aislados e imagen sola como disputa', async () => {
+    const scope = { chainId: CHAIN_ID, contract: A(15) };
+    const order = (id: number): OnchainOrder => ({ buyer: buyer.address, seller: seller.address, status: 'disputed', id }) as never;
+    for (const id of [1, 2]) {
+      orders.set(id, order(id));
+      expect((await call('POST', `/v1/private/orders/${id}/evidence/0`, buyer, 'order.write', id, tinyPng([id]))).status).toBe(201);
+    }
+    orders.get(1)!.status = 'completed';
+    orders.get(2)!.status = 'completed';
+    expect((await call('POST', '/v1/private/orders/1/erase', buyer, 'order.erase', 1)).body.error.code).toBe('record_open');
+    const read = tradeChain.order;
+    tradeChain.order = async (id) => {
+      if (id === 1) throw new Error('rpc caído');
+      return read(id);
+    };
+    const run = () => maintain({ chain: tradeChain, store: channel, moderation, orders: scope, indexer, now: clock });
+    await run();
+    clock += 31 * 86_400;
+    await run();
+    const [two] = await channel.find(scope, { context: 'order', ref: 2 });
+    expect(two!.expiresAt).toBe(NOW + 180 * 86_400);
+    clock += 200 * 86_400;
+    await run(); // el pedido 1 sigue fallando y no impide borrar
+    expect(await channel.find(scope, { context: 'order', ref: 2 })).toHaveLength(0);
+    expect(await channel.find(scope, { context: 'order', ref: 1 })).toHaveLength(1);
+  });
+
+  it('árbitro P2P nuevo no lee; tope de datos de cobro sin usar; limpieza', async () => {
+    trades.set(1, { ...rawTrade({ status: 'disputed' }) } as never);
+    rulesFrom.set(arbiter.address.toLowerCase(), clock + 100);
+    const read = () => call('POST', '/v1/private/trades/1/read', arbiter, 'trade.read', 1);
+    expect((await read()).body.error.code).toBe('not_party');
+    clock += 100;
+    expect((await read()).status).toBe(200);
+
+    const payout = () => call('POST', '/v1/p2p/payout', seller, 'payout.create', 0);
+    const first = (await payout()).body.commitment as Hex;
+    for (let i = 0; i < 4; i++) expect((await payout()).status).toBe(201);
+    expect((await payout()).body.error.code).toBe('too_many_payouts');
+    // Uno usado en la cadena deja de contar y sobrevive a la limpieza.
+    p2pChain.offers.set(1, rawOffer({ payoutCommitment: first }));
+    p2pChain.emit(10, 'OfferCreated', { offerId: 1n, amount: 1n });
+    await p2p.sync();
+    expect((await payout()).status).toBe(201);
+    clock += 8 * 86_400;
+    const scope = { chainId: CHAIN_ID, contract: A(20) };
+    await maintain({ chain: tradeChain, store: channel, trades: scope, indexer, p2p, now: clock });
+    expect((await channel.find(scope, { context: 'payout' })).map((r) => r.commitment)).toEqual([first]);
   });
 
   it('banco simulado: datos de cobro comprometidos, cinco casos y número reutilizado', async () => {

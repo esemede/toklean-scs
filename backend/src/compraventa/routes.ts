@@ -18,6 +18,8 @@ const decisionBody = z.strictObject({
   reason: z.string().trim().min(1).max(300),
   metadataHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
 });
+/** Al resolver una apelación la categoría es opcional: se hereda de la decisión apelada. */
+const resolveBody = decisionBody.extend({ category: category.optional() });
 const appealBody = z.strictObject({ text: z.string().trim().min(1).max(500) });
 const logQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 
@@ -30,6 +32,8 @@ export interface ModerationDeps {
   scope: Scope;
   authorize: Authorize;
   now: () => number;
+  /** HMAC de una wallet; ausente sin `TRADE_DATA_KEY`. */
+  fingerprint?: (account: string) => string;
 }
 
 export function moderationRoutes(deps: ModerationDeps) {
@@ -43,12 +47,15 @@ export function moderationRoutes(deps: ModerationDeps) {
   const notModerator = () => new ApiError(403, 'not_moderator', 'Sólo un moderador puede hacer esto');
 
   async function report(req: Request, id: number) {
+    // La huella del denunciante es un HMAC: sin clave no se puede guardar de forma que luego quede sin identidad.
+    const { fingerprint } = deps;
+    if (!fingerprint) throw new ApiError(503, 'private_channel_unavailable', 'Las denuncias no están configuradas');
     const { address, body, commit } = await authorize(req, 'report.submit', id, MAX_BYTES);
     const input = parseJson(reportBody, body);
     const listing = await listingOrThrow(id);
     if (same(listing.seller, address)) throw new ApiError(403, 'self_review', 'No puedes denunciar tu propia publicación');
     await commit();
-    if (!(await store.addReport(scope, { listingId: id, reporter: address, ...input, createdAt: now() }))) {
+    if (!(await store.addReport(scope, { listingId: id, reporter: address, ...input, createdAt: now() }, fingerprint(address)))) {
       throw new ApiError(409, 'already_reported', 'Ya denunciaste esta publicación');
     }
     return json({ ok: true }, { status: 201 });
@@ -115,7 +122,7 @@ export function moderationRoutes(deps: ModerationDeps) {
 
   async function resolve(req: Request, id: number) {
     const { address, body, commit } = await authorize(req, 'moderation.resolve', id, MAX_BYTES);
-    const input = parseJson(decisionBody, body);
+    const input = parseJson(resolveBody, body);
     if (!(await chain.hasRole('moderator', address)) && !(await chain.hasRole('admin', address))) throw notModerator();
     const listing = await listingOrThrow(id);
     if (same(listing.seller, address)) throw new ApiError(403, 'self_review', 'No puedes resolver sobre tu publicación');
@@ -125,7 +132,7 @@ export function moderationRoutes(deps: ModerationDeps) {
     if (original && same(original.moderator, address)) throw new ApiError(403, 'same_reviewer', 'La apelación la resuelve otra cuenta');
     await commit();
     if (!same(listing.metadataHash, input.metadataHash)) throw new ApiError(409, 'metadata_changed', 'La publicación cambió: vuelve a revisarla');
-    await store.addDecision(scope, { listingId: id, kind: 'appeal', appealOf: open.decisionId, moderator: address, createdAt: now(), ...input });
+    await store.addDecision(scope, { listingId: id, kind: 'appeal', appealOf: open.decisionId, moderator: address, createdAt: now(), ...input, category: input.category ?? original?.category ?? 'other' });
     await store.resolveAppeal(scope, open.decisionId);
     return json({ ok: true }, { status: 201 });
   }

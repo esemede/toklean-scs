@@ -28,6 +28,8 @@ export interface TradeChain {
   order(id: number): Promise<OnchainOrder | null>;
   trade(id: number): Promise<OnchainTrade | null>;
   hasRole(role: RoleName, account: Address): Promise<boolean>;
+  /** `P2PEscrow.rulesFrom`: desde cuándo puede actuar una cuenta nombrada árbitro. */
+  rulesFrom(account: Address): Promise<number>;
   verifySignature(address: Address, message: string, signature: Hex): Promise<boolean>;
 }
 
@@ -72,6 +74,9 @@ export function viemTradeChain(client: PublicClient, d: Deployment, compraventa:
         return compraventa ? client.readContract({ address: d.ToKleanMarketplace, abi: toKleanMarketplaceAbi, functionName: 'hasRole', args: [id32('ARBITER_ROLE'), account] }) : false;
       }
       return p2p ? client.readContract({ address: p2p, abi: p2PEscrowAbi, functionName: 'hasRole', args: [id32(role === 'p2pArbiter' ? 'ARBITER_ROLE' : 'ESCALATION_ROLE'), account] }) : false;
+    },
+    async rulesFrom(account) {
+      return p2p ? Number(await client.readContract({ address: p2p, abi: p2PEscrowAbi, functionName: 'rulesFrom', args: [account] })) : 0;
     },
     verifySignature: (address, message, signature) => client.verifyMessage({ address, message, signature }),
   };

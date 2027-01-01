@@ -19,6 +19,9 @@ export const MAX_EVIDENCE_IMAGE = 500 * 1024;
 export const MAX_EVIDENCE_IMAGES = 3;
 const MAX_BYTES = 16 * 1024;
 const MAX_TRANSFERS = 3;
+/** Datos de cobro preparados y aún no usados en la cadena, por wallet. */
+export const MAX_UNUSED_PAYOUTS = 5;
+const PURGE_LIMIT = 200;
 /** La reversa del banco simulado aparece pasado este tiempo. */
 export const REVERSAL_DELAY = 120;
 const PAYOUT_UNUSED_TTL = 7 * 86_400;
@@ -47,17 +50,23 @@ export interface ChannelDeps {
   trades?: Scope;
   authorize: Authorize;
   now: () => number;
+  /** Lo que sabe el índice: cierre y disputa de un pedido u operación. */
+  history: History;
+  /** Compromisos de cobro que alguna oferta u operación usa (según el índice). */
+  usedCommitments(): Set<string>;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const context = (scope: Scope, k: RecordKey) => `toklean.trade|${scope.chainId}|${scope.contract}|${k.context}|${k.type}|${k.ref}|${k.slot}|${k.author}|${k.commitment}`;
 const forbidden = (code: string, message: string) => new ApiError(403, code, message);
+const duplicated = () => new ApiError(409, 'already_submitted', 'Ese dato ya está guardado');
 const invalidState = (status: string) => new ApiError(409, 'invalid_state', 'El estado no permite guardar este dato', { status });
 
 const ORDER_CLOSED = ['completed', 'refunded', 'resolved'];
 const TRADE_CLOSED = ['released', 'cancelled', 'resolved'];
 
 type Kind = 'order' | 'trade';
+export type History = (kind: Kind, id: number) => { closedAt?: number; disputed?: boolean } | undefined;
 
 export function channelRoutes(deps: ChannelDeps) {
   const { chain, store, authorize, now } = deps;
@@ -115,10 +124,9 @@ export function channelRoutes(deps: ChannelDeps) {
       if (!(await write(scope, key, utf8(input.text)))) throw new ApiError(409, 'already_submitted', 'Ya aportaste tu relato');
       return json({ ok: true }, { status: 201 });
     }
-    // Repetir devuelve el mismo dato generado.
     const seed = `${scope.contract}:${id}`;
     const data = input.type === 'delivery' ? fakeDelivery(seed) : fakeTracking(seed);
-    await write(scope, key, utf8(canonicalize(data)));
+    if (!(await write(scope, key, utf8(canonicalize(data))))) throw duplicated();
     return json({ data }, { status: 201 });
   }
 
@@ -163,10 +171,13 @@ export function channelRoutes(deps: ChannelDeps) {
     cipher();
     const { address, commit } = await authorize(req, 'payout.create', 0);
     await commit();
+    const used = deps.usedCommitments();
+    const unused = (await store.payoutCommitments(scope, address)).filter((c) => !used.has(c));
+    if (unused.length >= MAX_UNUSED_PAYOUTS) throw new ApiError(409, 'too_many_payouts', `Máximo ${MAX_UNUSED_PAYOUTS} datos de cobro sin usar`);
     const salt = newSalt();
     const data = payoutData(scope.chainId, scope.contract, address);
     const commitment = commitmentOf(salt, data);
-    await write(scope, { context: 'payout', ref: 0, type: 'payout', author: address, slot: 0, commitment }, utf8(canonicalize({ salt, data })));
+    if (!(await write(scope, { context: 'payout', ref: 0, type: 'payout', author: address, slot: 0, commitment }, utf8(canonicalize({ salt, data }))))) throw duplicated();
     return json({ commitment, salt, data }, { status: 201 });
   }
 
@@ -188,14 +199,14 @@ export function channelRoutes(deps: ChannelDeps) {
       for (const r of mine) {
         const stored = await openJson(scope, r);
         const data = JSON.parse(String(stored.data)) as { operationNumber: string };
-        if (data.operationNumber === input.operationNumber) return json({ operationNumber: data.operationNumber, commitment: r.commitment, ...stored });
+        if (data.operationNumber === input.operationNumber) return json({ operationNumber: data.operationNumber, commitment: r.meta, ...stored });
       }
       throw new ApiError(422, 'invalid_body', 'Los números de operación los genera el banco simulado');
     }
     if (mine.length >= MAX_TRANSFERS) throw new ApiError(409, 'too_many_transfers', `Máximo ${MAX_TRANSFERS} transferencias por operación`);
 
     const operationNumber = newOperationNumber();
-    await store.addOperation(scope, operationNumber, id);
+    if (!(await store.addOperation(scope, operationNumber, id))) throw duplicated();
     const t = now();
     const from = input.case === 'third_party' ? fakeAccount(`third:${address}`).holder : fakeAccount(address).holder;
     const clp = input.case === 'partial' ? Math.floor(trade.clp * 0.8) : trade.clp;
@@ -204,16 +215,19 @@ export function channelRoutes(deps: ChannelDeps) {
     const salt = newSalt();
     const commitment = commitmentOf(salt, data);
     const slot = mine.length;
-    await write(scope, { ...base('trade', id, address), type: 'receipt', slot, commitment }, utf8(canonicalize({ salt, data })));
+    // El compromiso va en `meta` para que dos transferencias simultáneas no ocupen el mismo espacio.
+    if (!(await write(scope, { ...base('trade', id, address), type: 'receipt', slot }, utf8(canonicalize({ salt, data })), commitment))) throw duplicated();
 
     // Cartola del vendedor. "Comprobante sin abono" no deja rastro en ella.
-    const entry = (kind: 'credit' | 'reversal', at: number, n: number) =>
-      write(
+    const entry = async (kind: 'credit' | 'reversal', at: number, n: number) => {
+      const saved = await write(
         scope,
         { context: 'bank', ref: id, type: 'entry', author: address, slot: n, commitment: '' },
         utf8(canonicalize({ tradeId: id, operationNumber, code, from, clp: kind === 'credit' ? clp : -clp, at, kind })),
         trade.seller.toLowerCase(),
       );
+      if (!saved) throw duplicated();
+    };
     if (input.case !== 'no_credit') await entry('credit', t, slot * 2);
     if (input.case === 'reversed') await entry('reversal', t + REVERSAL_DELAY, slot * 2 + 1);
     return json({ operationNumber, commitment, salt, data }, { status: 201 });
@@ -258,10 +272,12 @@ export function channelRoutes(deps: ChannelDeps) {
     const address = signed.address;
     let role: 'buyer' | 'seller' | 'arbiter' | null = party(found, address);
     if (!role) {
+      // En P2P, quien no puede fallar todavía (`rulesFrom`) tampoco puede leer.
       const arbiter =
         kind === 'order'
           ? await chain.hasRole('arbiter', address)
-          : (await chain.hasRole('p2pArbiter', address)) || (now() >= (found as OnchainTrade).deadline && (await chain.hasRole('p2pEscalation', address)));
+          : ((await chain.hasRole('p2pArbiter', address)) || (now() >= (found as OnchainTrade).deadline && (await chain.hasRole('p2pEscalation', address)))) &&
+            (await chain.rulesFrom(address)) <= now();
       if (!arbiter) throw forbidden('not_party', 'No eres parte');
       if (found.status !== 'disputed') throw forbidden('no_open_dispute', 'El árbitro sólo lee mientras hay una disputa abierta');
       role = 'arbiter';
@@ -298,7 +314,7 @@ export function channelRoutes(deps: ChannelDeps) {
     const receipts = [];
     for (const r of await store.find(scope, { context: 'trade', ref: id, type: 'receipt' })) {
       const stored = await openJson(scope, r);
-      receipts.push({ operationNumber: (JSON.parse(String(stored.data)) as { operationNumber: string }).operationNumber, commitment: r.commitment, ...stored });
+      receipts.push({ operationNumber: (JSON.parse(String(stored.data)) as { operationNumber: string }).operationNumber, commitment: r.meta, ...stored });
     }
     return json({
       role,
@@ -319,7 +335,7 @@ export function channelRoutes(deps: ChannelDeps) {
     await commit();
     const closed = (kind === 'order' ? ORDER_CLOSED : TRADE_CLOSED).includes(found.status);
     // Con disputa (abierta o pasada) se conservan hasta su plazo.
-    const disputed = (await store.find(scope, { context: kind, ref: id, type: 'evidence' })).length > 0 || found.status === 'resolved';
+    const disputed = found.status === 'resolved' || !!deps.history(kind, id)?.disputed || (await store.hasDispute(scope, kind, id));
     if (!closed || disputed) throw new ApiError(409, 'record_open', 'Los datos se borran solos al cumplirse su plazo');
     await store.remove(scope, { context: kind, ref: id, author: address });
     return json({ ok: true });
@@ -372,8 +388,7 @@ export interface RetentionDeps {
   store: ChannelStore;
   orders?: Scope;
   trades?: Scope;
-  /** Lo que sabe el índice: cierre y disputa de un pedido u operación. */
-  history(kind: Kind, id: number): { closedAt?: number; disputed?: boolean } | undefined;
+  history: History;
   /** Datos de cobro (compromisos) que la cadena referencia y cuándo dejaron de usarse (`null`: en uso). `undefined`: índice no listo. */
   payoutUse(): Map<string, { closedAt: number | null; disputed: boolean }> | undefined;
   now: number;
@@ -381,31 +396,53 @@ export interface RetentionDeps {
   limit?: number;
 }
 
-/** Fecha el borrado de lo que terminó y borra lo vencido. La llama el cron. */
+/** Un paso que falla se anota y no detiene a los demás (sólo el nombre del error: el mensaje podría traer datos). */
+export async function step(name: string, job: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await job();
+    return true;
+  } catch (e) {
+    console.error(`ALERT retención ${name}: error ${e instanceof Error ? e.name : typeof e}`);
+    return false;
+  }
+}
+
+/** Borra lo vencido y fecha el borrado de lo que terminó. La llama el cron. */
 export async function applyRetention(deps: RetentionDeps): Promise<void> {
   const { store, chain, now } = deps;
   const limit = deps.limit ?? 5;
+  // Lo primero, borrar: no depende del RPC ni de los índices.
+  await step('borrado', () => store.purge(now, RETENTION.max, PURGE_LIMIT));
+
   for (const kind of ['order', 'trade'] as const) {
     const scope = kind === 'order' ? deps.orders : deps.trades;
     if (!scope) continue;
-    const disputed = async (id: number) => deps.history(kind, id)?.disputed || (await store.find(scope, { context: kind, ref: id, type: 'evidence' })).length > 0;
-    for (const id of await store.undated(scope, kind, limit)) {
-      const found = kind === 'order' ? await chain.order(id) : await chain.trade(id);
-      const closed = !found || (kind === 'order' ? ORDER_CLOSED : TRADE_CLOSED).includes(found.status);
-      const until = closed ? (deps.history(kind, id)?.closedAt ?? now) + ((await disputed(id)) || found?.status === 'resolved' ? RETENTION.disputed : RETENTION.normal) : null;
-      await store.expire(scope, kind, id, until, now);
-      if (kind === 'trade' && until !== null) await store.expire(scope, 'bank', id, until, now);
+    let ids: number[] = [];
+    await step(`pendientes ${kind}`, async () => void (ids = await store.undated(scope, kind, limit)));
+    for (const id of ids) {
+      const dated = await step(`${kind} ${id}`, async () => {
+        const found = kind === 'order' ? await chain.order(id) : await chain.trade(id);
+        const closed = !found || (kind === 'order' ? ORDER_CLOSED : TRADE_CLOSED).includes(found.status);
+        const known = deps.history(kind, id);
+        // Si el índice conoce la operación pero aún no vio su cierre, se espera: podría faltarle la disputa.
+        if (!closed || (found && known && known.closedAt === undefined)) return store.expire(scope, kind, id, null, now);
+        const disputed = known?.disputed || found?.status === 'resolved' || (await store.hasDispute(scope, kind, id));
+        const until = (known?.closedAt ?? now) + (disputed ? RETENTION.disputed : RETENTION.normal);
+        await store.expire(scope, kind, id, until, now);
+        if (kind === 'trade') await store.expire(scope, 'bank', id, until, now);
+      });
+      // Al fondo de la cola, para que uno que siempre falla no tape a los demás.
+      if (!dated) await step(`${kind} ${id} (cola)`, () => store.expire(scope, kind, id, null, now));
     }
   }
-  if (deps.trades) {
-    const use = deps.payoutUse();
-    if (use) {
-      for (const r of await store.find(deps.trades, { context: 'payout' })) {
-        const u = use.get(r.commitment.toLowerCase());
-        const dead = u ? u.closedAt !== null && u.closedAt + (u.disputed ? RETENTION.disputed : RETENTION.normal) <= now : r.createdAt + RETENTION.payoutUnused <= now;
-        if (dead) await store.remove(deps.trades, { context: 'payout', author: r.author, commitment: r.commitment });
-      }
-    }
+
+  const { trades } = deps;
+  if (trades) {
+    await step('datos de cobro', async () => {
+      const use = deps.payoutUse();
+      if (!use) return;
+      const keep = [...use].filter(([, u]) => u.closedAt === null || u.closedAt + (u.disputed ? RETENTION.disputed : RETENTION.normal) > now).map(([c]) => c);
+      await store.removeUnusedPayouts(trades, now - RETENTION.payoutUnused, keep, PURGE_LIMIT);
+    });
   }
-  await store.purge(now, RETENTION.max);
 }

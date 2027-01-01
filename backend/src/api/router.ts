@@ -17,6 +17,7 @@ import { ApiError, corsHeaders, errorResponse, json, readBody } from './http.ts'
 import { privateRoutes, type PrivateOptions } from './private.ts';
 import { signedRequests } from './signed.ts';
 import { channelRoutes } from '../channel/routes.ts';
+import { indexHistory, usedCommitments } from '../channel/maintenance.ts';
 import type { ChannelStore } from '../channel/store.ts';
 import type { TradeCipher } from '../channel/crypto.ts';
 import { admission, moderationOf, publicState, sellerReputation, type ModerationState } from '../compraventa/catalog.ts';
@@ -136,8 +137,8 @@ export function createApi(deps: ApiDeps): (req: Request, ctx?: RequestContext) =
         verifySignature: (a, m, s) => channel.chain.verifySignature(a, m, s),
       })
     : undefined;
-  const moderation = cv && channel && authorize ? moderationRoutes({ indexer: deps.indexer, chain: channel.chain, store: cv.moderation, scope: listingsScope, authorize, now }) : undefined;
-  const privateData = channel && authorize ? channelRoutes({ ...channel, orders: ordersScope, trades: tradesScope, authorize, now }) : undefined;
+  const moderation = cv && channel && authorize ? moderationRoutes({ indexer: deps.indexer, chain: channel.chain, store: cv.moderation, scope: listingsScope, authorize, now, fingerprint: channel.cipher ? (a) => channel.cipher!.fingerprint(a) : undefined }) : undefined;
+  const privateData = channel && authorize ? channelRoutes({ ...channel, orders: ordersScope, trades: tradesScope, authorize, now, history: indexHistory(deps.indexer, deps.p2p), usedCommitments: () => usedCommitments(deps.p2p) }) : undefined;
   const p2p =
     deps.p2p && p2pAddress
       ? p2pRoutes({ indexer: deps.p2p, contract: p2pAddress, hidden, now, suspended: (a) => !!cv && deps.indexer.state.merchants[a.toLowerCase()]?.status === 'suspended' })
