@@ -59,6 +59,19 @@ const ACTION_TITLES = {
   'vault.deliver': 'Guardar QR digitales de mi edición',
   'vault.reveal': 'Ver el QR digital de mi compra',
   'review.submit': 'Registrar revisión de una declaración',
+  'report.submit': 'Denunciar una publicación',
+  'moderation.queue': 'Ver la cola de moderación',
+  'moderation.decide': 'Moderar una publicación',
+  'moderation.appeal': 'Apelar una moderación',
+  'moderation.resolve': 'Resolver una apelación',
+  'order.write': 'Guardar datos de mi pedido',
+  'order.read': 'Ver datos privados de un pedido',
+  'order.erase': 'Borrar mis datos de un pedido',
+  'trade.write': 'Guardar datos de mi operación',
+  'trade.read': 'Ver datos privados de una operación',
+  'trade.erase': 'Borrar mis datos de una operación',
+  'payout.create': 'Generar mis datos de cobro simulados',
+  'bank.read': 'Ver mi cartola simulada',
 } as const;
 export type SignedAction = keyof typeof ACTION_TITLES;
 

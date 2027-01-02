@@ -1,8 +1,9 @@
 import type { Address, Hex, PublicClient } from 'viem';
 import { merchantRegistryAbi, catalogAbi, marketplaceAbi } from './abis.ts';
+import { openSellerRegistryAbi, productImpactAbi, productNFTAbi, toKleanCatalogV2Abi } from '../generated/abis.ts';
 import type { Deployment } from '../deployment-schema.ts';
 
-export type ContractName = 'registry' | 'catalog' | 'market';
+export type ContractName = 'registry' | 'catalog' | 'market' | 'productNft';
 
 export interface ChainLog {
   contract: ContractName;
@@ -66,6 +67,10 @@ export interface ChainReader {
   readListings(ids: number[]): Promise<RawListing[]>;
   readOrders(ids: number[]): Promise<RawOrder[]>;
   readClaimable(account: Address): Promise<Record<number, bigint>>;
+  /** Hora (unix) de un bloque; la usa el índice de la compraventa. */
+  getBlockTimestamp?(block: bigint): Promise<number>;
+  /** Compraventa: por pasaporte, si ya tiene una edición en la V1. */
+  readLegacyEditions?(passportIds: string[]): Promise<boolean[]>;
 }
 
 const CONTRACTS = [
@@ -74,7 +79,17 @@ const CONTRACTS = [
   { key: 'market', abi: marketplaceAbi, pick: (d: Deployment) => d.ToKleanMarketplace },
 ] as const;
 
-export function viemChainReader(client: PublicClient, deployment: Deployment): ChainReader {
+/** `compraventa`: `deployment` trae los contratos nuevos (ver `compraventaDeployment`). */
+export function viemChainReader(client: PublicClient, deployment: Deployment, compraventa = false, legacyProductNft?: Address): ChainReader {
+  let legacyImpact: Promise<Address> | undefined;
+  const contracts = compraventa
+    ? [
+        { key: 'registry', abi: openSellerRegistryAbi, pick: (d: Deployment) => d.ToKleanMerchantRegistry },
+        { key: 'catalog', abi: toKleanCatalogV2Abi, pick: (d: Deployment) => d.ToKleanCatalog },
+        { key: 'market', abi: marketplaceAbi, pick: (d: Deployment) => d.ToKleanMarketplace },
+        { key: 'productNft', abi: productNFTAbi, pick: (d: Deployment) => d.ProductNFT! },
+      ] as const
+    : CONTRACTS;
   const registry = deployment.ToKleanMerchantRegistry;
   const catalog = deployment.ToKleanCatalog;
   const market = deployment.ToKleanMarketplace;
@@ -83,6 +98,23 @@ export function viemChainReader(client: PublicClient, deployment: Deployment): C
     // viem cachea la altura ~4 s por defecto: el indexador necesita siempre la actual.
     getBlockNumber: () => client.getBlockNumber({ cacheTime: 0 }),
 
+    async readLegacyEditions(passportIds) {
+      if (!legacyProductNft) return passportIds.map(() => false);
+      // `ProductImpact` de la V1 se lee de su `ProductNFT` (inmutable): no hace falta configurarlo.
+      legacyImpact ??= client.readContract({ address: legacyProductNft, abi: productNFTAbi, functionName: 'impact' }).catch((e) => {
+        legacyImpact = undefined;
+        throw e;
+      });
+      const address = await legacyImpact;
+      return Promise.all(
+        passportIds.map(async (id) => (await client.readContract({ address, abi: productImpactAbi, functionName: 'editionOfPassport', args: [BigInt(id)] })) !== 0n),
+      );
+    },
+
+    async getBlockTimestamp(blockNumber) {
+      return Number((await client.getBlock({ blockNumber })).timestamp);
+    },
+
     async getTimestamp() {
       const block = await client.getBlock({ blockTag: 'latest' });
       return Number(block.timestamp);
@@ -90,7 +122,7 @@ export function viemChainReader(client: PublicClient, deployment: Deployment): C
 
     async getLogs(from, to) {
       const perContract = await Promise.all(
-        CONTRACTS.map(async (c) => {
+        contracts.map(async (c) => {
           const logs = await client.getContractEvents({
             address: c.pick(deployment),
             abi: c.abi,

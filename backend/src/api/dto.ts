@@ -51,7 +51,9 @@ export function toListingDto(l: ListingRecord, state: IndexState, policy: UriPol
     category: meta?.category ?? null,
     tags: meta?.tags ?? [],
     condition: meta?.condition ?? null,
+    // En `listing/2` no existe: nada declarado por el vendedor se muestra como sostenibilidad.
     sustainability: meta?.sustainability ?? null,
+    ...(meta?.schema === 'toklean.listing/2' ? { offer: meta.offer, defects: meta.defects ?? [], declaration: meta.declaration } : {}),
     production: meta?.production ?? null,
     shipping: meta?.shipping ?? null,
     imageUrl: url(meta?.image),
@@ -63,10 +65,11 @@ export function toListingDto(l: ListingRecord, state: IndexState, policy: UriPol
 export type ListingDto = ReturnType<typeof toListingDto>;
 
 export function toOrderDto(o: OrderRecord, state: IndexState, policy: UriPolicy) {
+  const { score: _score, ratedAt: _ratedAt, buyerBps: _buyerBps, ...order } = o;
   const listing = state.listings[o.listingId];
   const meta = listing?.metadata;
   return {
-    ...o,
+    ...order,
     listing: listing
       ? {
           id: listing.id,

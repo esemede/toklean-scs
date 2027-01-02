@@ -13,6 +13,9 @@ export const listingsQuery = z.object({
   q: z.string().trim().max(100).optional(),
   category: z.enum(CATEGORIES).optional(),
   kind: z.enum(['product', 'service']).optional(),
+  /** Compraventa (`listing/2`). */
+  offer: z.enum(['used', 'circular']).optional(),
+  condition: z.enum(['like_new', 'good', 'fair', 'for_parts']).optional(),
   payment: z.coerce.number().int().min(1).max(3).optional(),
   seller: address.optional(),
   /** Sólo productos limpios certificados. */
@@ -70,6 +73,8 @@ export function searchListings(state: IndexState, q: ListingsQuery, policy: UriP
     if (q.payment && l.paymentId !== q.payment) return false;
     if (q.seller && l.seller.toLowerCase() !== q.seller.toLowerCase()) return false;
     if (q.clean && !l.cleanVerified) return false;
+    if (q.offer && l.metadata?.offer !== q.offer) return false;
+    if (q.condition && l.metadata?.condition !== q.condition) return false;
     const price = BigInt(l.price);
     if (min !== undefined && price < min) return false;
     if (max !== undefined && price > max) return false;

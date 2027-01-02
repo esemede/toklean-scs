@@ -16,6 +16,9 @@ const CONTRACTS = [
   'ImpactLedger',
   'ProductImpact',
   'ProductNFT',
+  'OpenSellerRegistry',
+  'ToKleanCatalogV2',
+  'P2PEscrow',
 ];
 
 let out = '// Generado por backend/scripts/gen-abis.mjs desde out/. No editar a mano.\n';

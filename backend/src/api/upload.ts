@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { AuthError, ipKey, RateLimiter, verifyUploadAuth, type UploadKind } from '../auth.ts';
 import type { ChainReader } from '../indexer/chain.ts';
 import type { Indexer } from '../indexer/indexer.ts';
-import { canonicalize, schemaFor, sha256Hex, type MetadataKind } from '../metadata/schema.ts';
+import { stripImageMetadata } from '../media/strip.ts';
+import { activeSeller } from '../compraventa/seller.ts';
+import { canonicalize, listingUploadSchemaV2, schemaFor, sha256Hex, type MetadataKind } from '../metadata/schema.ts';
 import type { ObjectStore } from '../metadata/object-store.ts';
 import { resolveUri, type UriPolicy } from '../metadata/uri.ts';
 import { ApiError } from './http.ts';
@@ -33,6 +35,8 @@ export interface UploadDeps {
   perAddress: RateLimiter;
   global: RateLimiter;
   now: () => number;
+  /** Compraventa activa: metadata `listing/2` y sin aprobación previa. */
+  compraventa?: boolean;
 }
 
 /**
@@ -66,9 +70,12 @@ export async function uploadMedia(deps: UploadDeps, req: Request, body: Uint8Arr
   const type = sniffImage(body);
   if (!type) throw new ApiError(415, 'unsupported_media', 'Sólo PNG, JPEG o WebP');
   const { commit } = await authorize(deps, req, 'media', body);
+  // La firma cubre lo enviado; lo que se guarda va sin metadatos (EXIF, GPS): la imagen queda pública y permanente.
+  const clean = stripImageMetadata(body, type);
+  if (!clean) throw new ApiError(415, 'unsupported_media', 'La imagen está dañada o incompleta');
   commit();
-  const stored = await deps.store.put('media', body, type);
-  return { uri: stored.uri, id: stored.id, contentType: type, bytes: body.byteLength, durable: deps.store.durable };
+  const stored = await deps.store.put('media', clean.bytes, type);
+  return { uri: stored.uri, id: stored.id, contentType: type, bytes: clean.bytes.byteLength, durable: deps.store.durable };
 }
 
 const kindQuery = z.enum(['listing', 'merchant']);
@@ -88,7 +95,8 @@ export async function uploadMetadata(deps: UploadDeps, req: Request, kindParam: 
   } catch {
     throw new ApiError(400, 'invalid_json', 'El cuerpo no es JSON válido');
   }
-  const parsed = schemaFor[kind.data as MetadataKind].safeParse(json);
+  const schema = kind.data === 'listing' && deps.compraventa ? listingUploadSchemaV2 : schemaFor[kind.data as MetadataKind];
+  const parsed = schema.safeParse(json);
   if (!parsed.success) {
     throw new ApiError(422, 'invalid_metadata', 'La metadata no cumple el esquema', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   }
@@ -99,7 +107,10 @@ export async function uploadMetadata(deps: UploadDeps, req: Request, kindParam: 
     if (!resolveUri(uri, deps.policy)) throw new ApiError(422, 'invalid_media_uri', `Imagen en un host no permitido: ${uri.slice(0, 80)}`);
   }
 
-  if (kind.data === 'listing') {
+  if (kind.data === 'listing' && deps.compraventa) {
+    // Venta abierta: sólo se rechaza la suspendida, y se pregunta a la cadena (nunca al índice).
+    if (!(await activeSeller(deps.chain, address))) throw new ApiError(403, 'seller_suspended', 'Esta wallet está suspendida');
+  } else if (kind.data === 'listing') {
     const known = deps.indexer.state.merchants[address.toLowerCase()];
     const status = known?.status === 'approved' ? 'approved' : ((await deps.chain.readMerchants([address]))[0]?.status === 2 ? 'approved' : 'other');
     if (status !== 'approved') throw new ApiError(403, 'not_merchant', 'Sólo los comercios aprobados pueden publicar');

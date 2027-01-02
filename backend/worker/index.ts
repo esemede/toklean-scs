@@ -27,6 +27,15 @@ import { D1SnapshotStore } from './d1-snapshot.ts';
 import { D1VaultStore } from './d1-vault-store.ts';
 import { viemVaultChain } from '../src/vault/chain.ts';
 import { readConfig, type Env } from './env.ts';
+import { tradeCipher } from '../src/channel/key.ts';
+import { maintain } from '../src/channel/maintenance.ts';
+import { viemTradeChain } from '../src/compraventa/chain.ts';
+import { viemP2PReader } from '../src/p2p/chain.ts';
+import { P2PIndexer, type P2PState } from '../src/p2p/indexer.ts';
+import type { IndexState } from '../src/types.ts';
+import { D1ChannelStore } from './d1-channel-store.ts';
+import { D1IndexStore } from './d1-index-store.ts';
+import { D1ModerationStore } from './d1-moderation-store.ts';
 
 /** Cuánto tiempo puede reutilizarse el índice leído desde D1 antes de releerlo. */
 const REFRESH_MS = 15_000;
@@ -39,6 +48,8 @@ interface App {
   logIndex?: LogIndex;
   keeper: { release: boolean; withdraw: boolean };
   loadedAt: number;
+  p2p?: P2PIndexer;
+  maintenance?: () => Promise<void>;
 }
 
 /** Sin Pinata no hay dónde guardar archivos: las subidas responden error en vez de perderse. */
@@ -58,14 +69,19 @@ let app: App | undefined;
 function build(env: Env): App {
   const cfg = readConfig(env);
   const client: PublicClient = createPublicClient({ transport: http(cfg.rpcUrl, { batch: true }) });
-  const chain = viemChainReader(client, cfg.deployment);
+  const cv = !!cfg.legacy;
+  const chain = viemChainReader(client, cfg.deployment, cv, cfg.legacy?.ProductNFT);
   // En Workers las URIs http sólo son propias del backend en desarrollo; los archivos viven en IPFS.
   const policy: UriPolicy = { gateway: cfg.gateway, fetchGateways: cfg.fetchGateways, baseUrl: 'https://backend.invalid', allowedHosts: cfg.allowedHosts };
   const indexer = new Indexer({
     chain,
     chainId: cfg.deployment.chainId,
     startBlock: cfg.deployment.marketplaceStartBlock,
-    snapshots: new D1SnapshotStore(env.DB),
+    // La compraventa usa filas propias: los ids de la V1 no se mezclan y volver atrás no pierde nada.
+    snapshots: cv
+      ? new D1IndexStore<IndexState>(env.DB, `compraventa:${cfg.deployment.ToKleanCatalog.toLowerCase()}`, ['merchants', 'listings', 'orders'])
+      : new D1SnapshotStore(env.DB),
+    compraventa: cv,
     fetchJson: createJsonFetcher({ policy }),
     policy,
     confirmations: cfg.confirmations,
@@ -100,7 +116,41 @@ function build(env: Env): App {
       ? new CommunityService({ addresses: community, startBlock: d.communityStartBlock, logs: logIndex, chain: viemCommunityChain(client, community.ruleBook, community.impactLedger) })
       : undefined;
 
+  const p2pAddress = d.P2PEscrow;
+  const p2p = p2pAddress
+    ? new P2PIndexer({
+        reader: viemP2PReader(client, p2pAddress),
+        chainId: d.chainId,
+        startBlock: d.p2pStartBlock!,
+        store: new D1IndexStore<P2PState>(env.DB, `p2p:${p2pAddress.toLowerCase()}`, ['offers', 'trades']),
+        confirmations: cfg.confirmations,
+        maxChunksPerRun: cfg.maxChunksPerRun,
+        log: (m) => console.log(m),
+      })
+    : undefined;
+  const moderationStore = new D1ModerationStore(env.DB);
+  const channel =
+    cv || p2p
+      ? { chain: viemTradeChain(client, d, cv), store: new D1ChannelStore(env.DB), cipher: tradeCipher(cfg.tradeDataKey, cfg.tradeDataKeyPrevious, cfg.vaultKey) }
+      : undefined;
+  const maintenance = channel
+    ? () =>
+        maintain({
+          chain: channel.chain,
+          store: channel.store,
+          moderation: cv ? moderationStore : undefined,
+          orders: cv ? { chainId: d.chainId, contract: d.ToKleanMarketplace.toLowerCase() } : undefined,
+          trades: p2pAddress ? { chainId: d.chainId, contract: p2pAddress.toLowerCase() } : undefined,
+          indexer,
+          p2p,
+          now: Math.floor(Date.now() / 1000),
+        })
+    : undefined;
+
   const api = createApi({
+    p2p,
+    channel,
+    compraventa: cfg.legacy ? { legacy: cfg.legacy, moderation: moderationStore, vaultChain: viemVaultChain(client, d) } : undefined,
     indexer,
     chain,
     store: cfg.pinataJwt ? new PinataStore(cfg.pinataJwt, fetch, cfg.pinataApiUrl) : unavailableStore,
@@ -112,11 +162,11 @@ function build(env: Env): App {
     logs: logIndex,
     community: communityService,
     map: new MapService({ store: new D1MapStore(env.DB), regions: cfg.mapRegions, log: (m) => console.log(m) }),
-    private: { chain: viemVaultChain(client, d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey, vaultKeyPrevious: cfg.vaultKeyPrevious },
+    private: { chain: viemVaultChain(client, cfg.legacy ?? d), store: new D1VaultStore(env.DB), vaultKey: cfg.vaultKey, vaultKeyPrevious: cfg.vaultKeyPrevious },
     // Límite de subidas por isolate (no global): suficiente para frenar abusos simples.
     now: () => Math.floor(Date.now() / 1000),
   });
-  return { indexer, api, chain, tx, logIndex, keeper: { release: cfg.keeperAutoRelease, withdraw: cfg.keeperAutoWithdraw }, loadedAt: 0 };
+  return { indexer, api, chain, tx, logIndex, p2p, maintenance, keeper: { release: cfg.keeperAutoRelease, withdraw: cfg.keeperAutoWithdraw }, loadedAt: 0 };
 }
 
 async function getApp(env: Env): Promise<App> {
@@ -128,6 +178,7 @@ async function getApp(env: Env): Promise<App> {
 async function fresh(a: App): Promise<void> {
   if (a.indexer.busy || Date.now() - a.loadedAt < REFRESH_MS) return;
   await a.indexer.init();
+  if (a.p2p && !a.p2p.busy) await a.p2p.init();
   a.loadedAt = Date.now();
 }
 
@@ -162,7 +213,7 @@ async function tick(env: Env): Promise<void> {
     try {
       await job();
     } catch (e) {
-      console.log(`${name}: error ${e instanceof Error ? e.message : String(e)}`);
+      console.log(`ALERT ${name}: error ${e instanceof Error ? e.message : String(e)}`);
       errors.push(e);
     }
   };
@@ -174,6 +225,15 @@ async function tick(env: Env): Promise<void> {
       console.log(`logs indexados hasta ${r.to} (cabeza ${r.head}, ${r.logs} nuevos)`);
     });
   }
+  if (a.p2p) {
+    const p2p = a.p2p;
+    await run('p2p', async () => {
+      if (!p2p.busy) await p2p.init();
+      const r = await p2p.sync();
+      console.log(`p2p indexado hasta ${r.to} (cabeza ${r.head})`);
+    });
+  }
+  if (a.maintenance) await run('retención', a.maintenance);
   if (errors.length > 0) throw new AggregateError(errors, `${errors.length} tarea(s) del cron fallaron`);
 }
 

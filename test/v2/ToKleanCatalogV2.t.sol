@@ -29,7 +29,7 @@ contract ToKleanCatalogV2Test is MarketplaceV2Base {
     LivingProduct living;
     uint256 constant MAKER_KEY = 0xA11CF;
 
-    function setUp() public override {
+    function setUp() public virtual override {
         super.setUp();
         living = new LivingProduct(IProductPassport(address(products)));
         vm.prank(admin);

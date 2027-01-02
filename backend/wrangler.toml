@@ -37,6 +37,14 @@ COMMUNITY_START_BLOCK = "12344703"
 # el secreto VAULT_KEY_PREVIOUS hasta que las tiendas vuelvan a subir sus llaves).
 PRODUCT_NFT = "0x9FE7e15D250ae6f648B1A08949dFBf5562Ef69Ec"
 
+# Compraventa de usados y P2P (openspec/changes/compraventa-p2p-tkln). NO definidas mientras los contratos no estén
+# desplegados: sin ellas el Worker se comporta como antes. Al activarlas (las de cada bloque, todas juntas) con las
+# direcciones de deployments/11155111.json, agrega a LOGS_ADDRESSES el marketplace, ProductImpact y ProductNFT nuevos.
+# OPEN_SELLER_REGISTRY, CATALOG_V2, MARKETPLACE_V2, PRODUCT_IMPACT_V2, PRODUCT_NFT_V2, COMPRAVENTA_START_BLOCK
+# P2P_ESCROW, P2P_START_BLOCK
+# Canal privado: secreto opcional TRADE_DATA_KEY, distinto de VAULT_KEY
+# (`openssl rand -base64 32 | npx wrangler secret put TRADE_DATA_KEY`); sin él responde 503.
+
 # Frontend autorizado (coma). Añade el dominio de producción y el de los previews de Pages.
 CORS_ORIGINS = "https://toklean.cl,https://www.toklean.cl,https://toklean-front.pages.dev"
 ALLOWED_HOSTS = ""

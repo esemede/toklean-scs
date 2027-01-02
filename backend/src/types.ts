@@ -1,5 +1,5 @@
 import type { Address } from 'viem';
-import type { ListingMetadata, MerchantProfile } from './metadata/schema.ts';
+import type { AnyListingMetadata, MerchantProfile } from './metadata/schema.ts';
 
 /** Todo número que pueda superar 2^53 (wei, ids de NFT) viaja como string decimal. */
 export type WeiString = string;
@@ -30,6 +30,8 @@ export interface MerchantRecord {
   profileFor?: `0x${string}`;
   profileAttempts: number;
   profileRetryAt: number;
+  /** Compraventa: motivo público de la suspensión vigente. */
+  suspensionReasonURI?: string;
 }
 
 export interface ListingRecord {
@@ -48,7 +50,7 @@ export interface ListingRecord {
   nftEscrowed: boolean;
   metadataHash: `0x${string}`;
   metadataURI?: string;
-  metadata?: ListingMetadata | null;
+  metadata?: AnyListingMetadata | null;
   metadataStatus: MetadataStatus;
   metadataFor?: `0x${string}`;
   metadataAttempts: number;
@@ -57,6 +59,10 @@ export interface ListingRecord {
   cleanVerified: boolean;
   /** Se puede comprar ahora mismo (lo calcula el contrato). */
   available: boolean;
+  /** Compraventa: pasaporte vinculado a la edición de `ProductNFT` (evento `EditionCreated`). */
+  editionPassportId?: string;
+  /** Compraventa: su pasaporte ya tiene una edición en la V1 (no cuenta como respaldo en la V2). */
+  passportUsedInV1?: boolean;
 }
 
 export interface OrderRecord {
@@ -74,6 +80,13 @@ export interface OrderRecord {
   rated: boolean;
   /** Paid: límite de envío; Shipped: liberación automática; Disputed: límite de resolución (segundos unix). */
   deadline: number;
+  // Compraventa (salen de los eventos; la V1 no los guarda).
+  disputed?: boolean;
+  /** Parte devuelta al comprador al resolver (pb). */
+  buyerBps?: number;
+  score?: number;
+  ratedAt?: number;
+  closedAt?: number;
 }
 
 export interface IndexState {

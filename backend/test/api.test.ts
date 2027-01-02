@@ -13,7 +13,7 @@ import { LogIndex, MemoryLogStore } from '../src/logs/log-index.ts';
 import { canonicalize, sha256Hex } from '../src/metadata/schema.ts';
 import { FileStore } from '../src/metadata/store.ts';
 import { emptyState, type ListingRecord, type MerchantRecord, type OrderRecord } from '../src/types.ts';
-import { BUYER, CID, FakeChain, listingMeta, merchantProfile, merchantRaw, POLICY, SELLER, SELLER2 } from './helpers.ts';
+import { BUYER, CID, FakeChain, listingMeta, merchantProfile, merchantRaw, POLICY, SELLER, SELLER2, tinyPng } from './helpers.ts';
 
 const NOW = 1_800_000_000;
 const ADDR = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as const;
@@ -313,7 +313,7 @@ describe('http behaviour', () => {
 
 // ------------------------------------------------------------------ subidas
 
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+const PNG = tinyPng();
 const signer = privateKeyToAccount(generatePrivateKey());
 
 async function signed(kind: 'metadata' | 'media', payload: Uint8Array, ts = clock, who = signer) {
@@ -370,20 +370,20 @@ describe('POST /v1/media', () => {
 
   it('rate limits per account', async () => {
     for (let i = 0; i < 10; i++) {
-      const png = Uint8Array.from([...PNG, i]);
+      const png = tinyPng([i]);
       expect((await post('/v1/media', png, await signed('media', png), 'image/png')).status).toBe(201);
     }
-    const png = Uint8Array.from([...PNG, 99]);
+    const png = tinyPng([99]);
     const res = await post('/v1/media', png, await signed('media', png), 'image/png');
     expect(res.status).toBe(429);
     clock += 3601;
-    const again = Uint8Array.from([...PNG, 100]);
+    const again = tinyPng([100]);
     expect((await post('/v1/media', again, await signed('media', again), 'image/png')).status).toBe(201);
   });
 });
 
 describe('límites de subida', () => {
-  const png = (i: number) => Uint8Array.from([...PNG, i & 0xff, i >> 8]);
+  const png = (i: number) => tinyPng([i & 0xff, i >> 8]);
   const upload = async (i: number, ip: string, who = signer) => post('/v1/media', png(i), await signed('media', png(i), clock, who), 'image/png', ip);
   const account = () => privateKeyToAccount(generatePrivateKey());
   // Con uploadsPerHour = 10: 30 por red, 10 por cuenta y 200 en total.

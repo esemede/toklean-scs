@@ -40,6 +40,24 @@ export const ADDRESS_VARS: Array<[string, string]> = [
   ['PRODUCT_NFT', 'ProductNFT'],
 ];
 
+/** Bloques opcionales: si el Worker define una de sus variables, deben estar todas y coincidir con deployments. */
+export const OPTIONAL_BLOCKS: Array<{ addresses: Array<[string, string]>; start: [string, string]; logged: string[] }> = [
+  {
+    addresses: [
+      ['OPEN_SELLER_REGISTRY', 'OpenSellerRegistry'],
+      ['CATALOG_V2', 'ToKleanCatalogV2'],
+      ['MARKETPLACE_V2', 'ToKleanMarketplaceV2'],
+      ['PRODUCT_IMPACT_V2', 'ProductImpactV2'],
+      ['PRODUCT_NFT_V2', 'ProductNFTV2'],
+    ],
+    start: ['COMPRAVENTA_START_BLOCK', 'compraventaStartBlock'],
+    logged: ['ToKleanMarketplaceV2', 'ProductImpactV2', 'ProductNFTV2'],
+  },
+  { addresses: [['P2P_ESCROW', 'P2PEscrow']], start: ['P2P_START_BLOCK', 'p2pStartBlock'], logged: [] },
+];
+
+const blockVars = (b: (typeof OPTIONAL_BLOCKS)[number]) => [...b.addresses.map(([v]) => v), b.start[0]];
+
 /** Contratos cuyos logs lee el frontend: todos deben estar en LOGS_ADDRESSES. */
 export const LOGGED_CONTRACTS = [
   'TreeNFT',
@@ -85,6 +103,22 @@ export function checkAlignment(toml: string, dep: Deployments): Report {
     }
     if (!logs.includes(String(addr).toLowerCase())) errors.push(`LOGS_ADDRESSES no incluye ${name} (${addr})`);
   }
+  for (const block of OPTIONAL_BLOCKS) {
+    if (!blockVars(block).some((name) => v[name])) {
+      if (block.addresses.some(([, key]) => dep[key] !== undefined)) warnings.push(`deployments tiene ${block.addresses[0]![1]} pero el Worker no lo activa`);
+      continue;
+    }
+    for (const [variable, key] of block.addresses) {
+      if (!same(v[variable], dep[key])) errors.push(`${variable}=${v[variable] ?? '(falta)'} pero deployments.${key}=${dep[key] ?? '(falta)'}`);
+    }
+    const [variable, key] = block.start;
+    const have = v[variable];
+    if (!have || !/^\d+$/.test(have)) errors.push(`falta ${variable} o no es un número`);
+    else if (dep[key] === undefined || Number(have) < Number(dep[key])) errors.push(`${variable}=${have} es anterior al despliegue (${key}=${dep[key] ?? '(falta)'})`);
+    for (const name of block.logged) {
+      if (dep[name] !== undefined && !logs.includes(String(dep[name]).toLowerCase())) errors.push(`LOGS_ADDRESSES no incluye ${name} (${dep[name]})`);
+    }
+  }
   const known = new Set(Object.values(dep).filter((x): x is string => typeof x === 'string').map((x) => x.toLowerCase()));
   for (const a of logs) if (!known.has(a)) errors.push(`LOGS_ADDRESSES contiene ${a}, que no está en deployments`);
 
@@ -114,7 +148,7 @@ export function checkAlignment(toml: string, dep: Deployments): Report {
 export function startBlockWarnings(toml: string, head: number, window = RPC_WINDOW): string[] {
   const v = parseVars(toml);
   const out: string[] = [];
-  for (const name of ['MARKETPLACE_START_BLOCK', 'COMMUNITY_START_BLOCK', 'LOGS_START_BLOCK']) {
+  for (const name of ['MARKETPLACE_START_BLOCK', 'COMMUNITY_START_BLOCK', 'LOGS_START_BLOCK', 'COMPRAVENTA_START_BLOCK', 'P2P_START_BLOCK']) {
     const n = Number(v[name]);
     if (!v[name] || !Number.isFinite(n)) continue;
     if (head - n > window) {
@@ -137,6 +171,17 @@ const EXPECTED_CONFIG_CONTRACTS: Array<[string, string]> = [
   ['ruleBook', 'RuleBook'],
   ['impactLedger', 'ImpactLedger'],
 ];
+
+/** Lo que `/v1/config` debe informar: con la compraventa activa, sus contratos ocupan los lugares de la V1. */
+export function effectiveDeployments(toml: string, dep: Deployments): Deployments {
+  if (!parseVars(toml).OPEN_SELLER_REGISTRY) return dep;
+  return {
+    ...dep,
+    ToKleanMerchantRegistry: dep.OpenSellerRegistry!,
+    ToKleanCatalog: dep.ToKleanCatalogV2!,
+    ToKleanMarketplace: dep.ToKleanMarketplaceV2!,
+  };
+}
 
 /** Compara la respuesta de `/v1/config` con deployments. Devuelve los problemas (vacío = coincide). */
 export function verifyConfig(config: unknown, dep: Deployments): string[] {
